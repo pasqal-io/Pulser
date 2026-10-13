@@ -17,6 +17,8 @@ from __future__ import annotations
 import warnings
 from typing import Any
 
+import qutip
+
 import pulser
 from pulser.backend.abc import Backend, EmulatorBackend
 from pulser.backend.config import EmulationConfig, EmulatorConfig
@@ -39,6 +41,14 @@ def _get_state_tag(results: Results) -> str | None:
         if tag.startswith(StateResult()._base_tag):
             return tag
     return None
+
+
+def _normalized(state: qutip.Qobj) -> qutip.Qobj:
+    if state.isoper:
+        # For a density matrix, the trace norm used by unit() is equal to
+        # the trace, which is much cheaper to compute on sparse matrices
+        return state / state.tr()
+    return state.unit()
 
 
 class QutipBackend(Backend):
@@ -254,7 +264,7 @@ class QutipBackendV2(EmulatorBackend):
             for qutip_res in single_res:
                 t = qutip_res.evaluation_time
                 state = QutipState(
-                    qutip_res.state.unit(), eigenstates=eigenstates
+                    _normalized(qutip_res.state), eigenstates=eigenstates
                 )
                 ham: QutipOperator = QutipOperator(
                     sim_obj._get_noiseless_hamiltonian(
@@ -295,7 +305,8 @@ class QutipBackendV2(EmulatorBackend):
                         t = qutip_res.evaluation_time
 
                         state = QutipState(
-                            qutip_res.state.unit(), eigenstates=eigenstates
+                            _normalized(qutip_res.state),
+                            eigenstates=eigenstates,
                         )
                         ham = QutipOperator(
                             sim_obj._get_noiseless_hamiltonian(

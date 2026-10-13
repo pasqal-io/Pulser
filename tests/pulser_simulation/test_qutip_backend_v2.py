@@ -37,7 +37,7 @@ from pulser.backend.observable import Callback
 from pulser.channels.dmm import DMM
 from pulser.devices import AnalogDevice
 from pulser.sampler import sample
-from pulser_simulation.qutip_backend import QutipBackendV2
+from pulser_simulation.qutip_backend import QutipBackendV2, _normalized
 from pulser_simulation.qutip_config import QutipConfig, Solver
 from pulser_simulation.qutip_op import QutipOperator
 from pulser_simulation.qutip_state import QutipState
@@ -582,6 +582,15 @@ def test_output_state_normalization(amp_sigma):
     qutip_bknd_custom = QutipBackendV2(seq, config=config)
     results = qutip_bknd_custom.run()
     assert results.fidelity[-1] < 1 + 1e-8
+
+
+def test_normalized():
+    # A density matrix is divided by its trace, which gives the same result
+    # as unit() without computing its trace norm
+    rho = 3 * qutip.rand_dm(4, seed=1)
+    assert np.allclose(_normalized(rho).full(), rho.unit().full())
+    ket = 2 * qutip.basis(4, 1)
+    assert np.allclose(_normalized(ket).full(), ket.unit().full())
 
 
 def test_run_twice():
