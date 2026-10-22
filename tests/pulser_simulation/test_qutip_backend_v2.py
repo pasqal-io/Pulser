@@ -593,6 +593,51 @@ def test_normalized():
     assert np.allclose(_normalized(ket).full(), ket.unit().full())
 
 
+def test_states_normalized_once_per_group():
+    # Repetitions of the same noise trajectory share their states, so each
+    # one is normalized once per group of repetitions, not per repetition
+    np.random.seed(123)
+    config = QutipConfig(
+        noise_model=pulser.NoiseModel(
+            state_prep_error=0.2, relaxation_rate=1.0
+        ),
+        n_trajectories=50,
+        observables=[Occupation(evaluation_times=[0.5, 1.0])],
+    )
+    backend = QutipBackendV2(sequence(), config=config)
+    with patch(
+        "pulser_simulation.qutip_backend._normalized", wraps=_normalized
+    ) as normalized, patch("qutip.mcsolve", wraps=qutip.mcsolve) as mcsolve:
+        backend.run()
+    # One mcsolve call per group, fewer than the trajectories
+    assert mcsolve.call_count < config.n_trajectories
+    n_times = len(backend._sim_obj._eval_times_array)
+    assert normalized.call_count == mcsolve.call_count * n_times
+
+
+def test_energy_with_repeated_trajectories():
+    # When all atoms are well prepared, the repetitions of the (only) noise
+    # trajectory must have the same energy as the run without noise
+    np.random.seed(123)
+    energies = [
+        QutipBackendV2(
+            sequence(),
+            config=QutipConfig(
+                noise_model=noise_model,
+                n_trajectories=3,
+                observables=[Energy(evaluation_times=[0.25, 0.5, 1.0])],
+            ),
+        )
+        .run()
+        .energy
+        for noise_model in (
+            pulser.NoiseModel(),
+            pulser.NoiseModel(state_prep_error=1e-6),
+        )
+    ]
+    np.testing.assert_allclose(energies[1], energies[0])
+
+
 def test_run_twice():
     seq = sequence()
     noise_model = pulser.NoiseModel(

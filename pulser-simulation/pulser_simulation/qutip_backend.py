@@ -296,25 +296,27 @@ class QutipBackendV2(EmulatorBackend):
             for cleanres_noisyseq, reps in sim_obj._noisy_runs(
                 **qutip_options
             ):
-                for _ in range(reps):
-                    res = Results(
+                reps_results = [
+                    Results(
                         atom_order=tuple(sim_obj._register.qubit_ids),
                         total_duration=sim_obj.total_duration_ns,
                     )
-                    for qutip_res in cleanres_noisyseq:
-                        t = qutip_res.evaluation_time
-
-                        state = QutipState(
-                            _normalized(qutip_res.state),
-                            eigenstates=eigenstates,
-                        )
-                        ham = QutipOperator(
-                            sim_obj._get_noiseless_hamiltonian(
-                                config.noise_model.with_leakage
-                            )._hamiltonian(t * res.total_duration / 1000),
-                            eigenstates=eigenstates,
-                        )
-
+                    for _ in range(reps)
+                ]
+                # The repetitions share the same states, so each one is
+                # normalized (and the Hamiltonian evaluated) only once
+                for qutip_res in cleanres_noisyseq:
+                    t = qutip_res.evaluation_time
+                    state = QutipState(
+                        _normalized(qutip_res.state), eigenstates=eigenstates
+                    )
+                    ham = QutipOperator(
+                        sim_obj._get_noiseless_hamiltonian(
+                            config.noise_model.with_leakage
+                        )._hamiltonian(t * sim_obj.total_duration_ns / 1000),
+                        eigenstates=eigenstates,
+                    )
+                    for res in reps_results:
                         for callback in config.callbacks:
                             callback(
                                 config=config,
@@ -331,7 +333,7 @@ class QutipBackendV2(EmulatorBackend):
                                 hamiltonian=ham,
                                 result=res,
                             )
-                    results.append(res)
+                results.extend(reps_results)
             custom_aggregators = {}
             if (state_tag := _get_state_tag(results[0])) is not None:
                 custom_aggregators[state_tag] = density_matrix_aggregator
