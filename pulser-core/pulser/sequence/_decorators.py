@@ -24,6 +24,7 @@ from pulser.parametrized import Parametrized
 from pulser.sequence._call import _Call
 
 if TYPE_CHECKING:
+    from pulser.register.weight_maps import DetuningMap
     from pulser.sequence.sequence import Sequence
 
 F = TypeVar("F", bound=Callable)
@@ -106,8 +107,9 @@ def resolve_default_dmm_id(func: F) -> F:
     """
 
     @wraps(func)
-    def wrapper(self: Sequence, *args: Any, **kwargs: Any) -> Any:
-        dmm_id = args[1] if len(args) > 1 else kwargs.get("dmm_id")
+    def wrapper(
+        self: Sequence, detuning_map: DetuningMap, dmm_id: str | None = None
+    ) -> None:
         if dmm_id is None:
             for ch_id, ch_obj in self.available_channels.items():
                 if isinstance(ch_obj, DMM):
@@ -118,12 +120,7 @@ def resolve_default_dmm_id(func: F) -> F:
                     "No DMM channel is still available in device "
                     f"{self.device.name!r}."
                 )
-            # Keeps the arguments in the form they were given
-            if len(args) > 1:
-                args = (args[0], dmm_id, *args[2:])
-            else:
-                kwargs["dmm_id"] = dmm_id
-        return func(self, *args, **kwargs)
+        return func(self, detuning_map, dmm_id)
 
     return cast(F, wrapper)
 
