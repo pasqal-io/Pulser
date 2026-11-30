@@ -120,7 +120,7 @@ def resolve_default_dmm_id(func: F) -> F:
                     "No DMM channel is still available in device "
                     f"{self.device.name!r}."
                 )
-        return func(self, detuning_map, dmm_id)
+        func(self, detuning_map, dmm_id)
 
     return cast(F, wrapper)
 
