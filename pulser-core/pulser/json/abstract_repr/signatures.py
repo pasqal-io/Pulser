@@ -110,7 +110,7 @@ UNARY_OPERATORS: dict[str, Callable] = {
     "abs": operator.abs,
     "ceil": np.ceil,
     "floor": np.floor,
-    "round": np.rint,
+    "round": np.round,
     "sqrt": np.sqrt,
     "exp": np.exp,
     "log2": np.log2,
