@@ -21,6 +21,7 @@ from scipy.interpolate import PchipInterpolator, interp1d
 
 import pulser
 from pulser.channels import Rydberg
+from pulser.channels.eom import RydbergBeam, RydbergEOM
 from pulser.json.coders import PulserDecoder, PulserEncoder
 from pulser.parametrized import ParamObj, Variable
 from pulser.waveforms import (
@@ -542,6 +543,43 @@ def test_modulation(rydberg_global):
     # Only the small tails beyond the rise time are left out
     assert np.isclose(np.sum(mod_samples) * 1e-3, constant.integral, rtol=1e-2)
     assert max(np.abs(mod_samples)) < np.abs(constant[0])
+
+
+@pytest.mark.parametrize(
+    "wf",
+    [
+        RampWaveform(100, 0.0, 1.0),
+        BlackmanWaveform(100, np.pi),
+        ConstantWaveform(100, 1e-4),
+    ],
+)
+def test_eom_modulation(wf):
+    ch = Rydberg.Global(
+        2 * np.pi * 20,
+        2 * np.pi * 2.5,
+        mod_bandwidth=8,
+        eom_config=RydbergEOM(
+            limiting_beam=RydbergBeam.RED,
+            max_limiting_amp=30 * 2 * np.pi,
+            intermediate_detuning=450 * 2 * np.pi,
+            controlled_beams=(RydbergBeam.BLUE,),
+            mod_bandwidth=40,
+        ),
+    )
+    start, end = wf.modulation_buffers(ch, eom=True)
+    raw_mod = ch.modulate(wf.samples, eom=True).as_array()
+    eom_tr = ch.eom_config.rise_time
+    expected = raw_mod[eom_tr - start : len(raw_mod) - eom_tr + end]
+
+    mod_samples = wf.modulated_samples(ch, eom=True).as_array()
+    assert len(mod_samples) == wf.duration + start + end
+    assert np.array_equal(mod_samples, expected)
+
+    no_bw_ch = Rydberg.Global(2 * np.pi * 20, 2 * np.pi * 2.5)
+    with pytest.raises(TypeError, match="does not have an EOM"):
+        wf.modulated_samples(no_bw_ch, eom=True)
+    with pytest.raises(TypeError, match="does not have an EOM"):
+        wf.modulation_buffers(no_bw_ch, eom=True)
 
 
 @pytest.mark.parametrize(
