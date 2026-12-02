@@ -578,8 +578,7 @@ def test_eom_modulation(wf):
     no_bw_ch = Rydberg.Global(2 * np.pi * 20, 2 * np.pi * 2.5)
     with pytest.raises(TypeError, match="does not have an EOM"):
         wf.modulated_samples(no_bw_ch, eom=True)
-    with pytest.raises(TypeError, match="does not have an EOM"):
-        wf.modulation_buffers(no_bw_ch, eom=True)
+    assert wf.modulation_buffers(no_bw_ch, eom=True) == (0, 0)
 
 
 @pytest.mark.parametrize(

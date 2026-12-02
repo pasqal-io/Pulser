@@ -274,9 +274,10 @@ class Waveform(ABC):
 
         Returns:
             The minimum buffer times at the start and end of
-            the samples, in ns.
+            the samples, in ns, or (0, 0) if the channel has no modulation
+            bandwidth.
         """
-        if not eom and not channel.mod_bandwidth:
+        if not channel.mod_bandwidth:
             return 0, 0
 
         return channel.calc_modulation_buffer(
