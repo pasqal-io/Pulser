@@ -37,7 +37,6 @@ from pulser.register.mappable_reg import MappableRegister
 from pulser.register.register_layout import RegisterLayout
 from pulser.register.special_layouts import TriangularLatticeLayout
 from pulser.sampler import sample
-from pulser.sequence._call import _Call
 from pulser.sequence.sequence import _TimeSlot
 from pulser.waveforms import (
     BlackmanWaveform,
@@ -266,15 +265,6 @@ def test_default_dmm_id_is_stored(reg, device, det_map):
     new_device = dataclasses.replace(device, name="NewDevice")
     new_seq = seq.with_new_device(new_device, strict=True)
     assert list(new_seq.declared_channels) == ["dmm_0", "dmm_1"]
-
-
-def test_stored_dmm_call_with_keywords(reg, device, det_map):
-    # A stored call may hold its arguments as keywords
-    seq = Sequence(reg, device)
-    call = _Call(
-        "config_detuning_map", (), {"detuning_map": det_map, "dmm_id": "dmm_1"}
-    )
-    assert seq._get_dmm_id_detuning_map(call) == ("dmm_1", det_map)
 
 
 def test_slm_declaration(reg, device, det_map):

@@ -253,8 +253,6 @@ class Sequence(Generic[DeviceType]):
         # Get DetuningMap
         if "detuning_map" in call.kwargs:
             det_map = call.kwargs["detuning_map"]
-        elif isinstance(call.args[0], DetuningMap):
-            det_map = call.args[0]
         else:  # SLM case:
             det_map = self._slm_detuning_map(set(call.args[0]))
         return (dmm_id, det_map)
