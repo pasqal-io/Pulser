@@ -566,19 +566,41 @@ def test_eom_modulation(wf):
             mod_bandwidth=40,
         ),
     )
-    start, end = wf.modulation_buffers(ch, eom=True)
+    with pytest.warns(
+        DeprecationWarning, match=r"Channel\.modulate\(samples, eom=True\)"
+    ):
+        start, end = wf.modulation_buffers(ch, eom=True)
     raw_mod = ch.modulate(wf.samples, eom=True).as_array()
     eom_tr = ch.eom_config.rise_time
     expected = raw_mod[eom_tr - start : len(raw_mod) - eom_tr + end]
 
-    mod_samples = wf.modulated_samples(ch, eom=True).as_array()
+    with pytest.warns(
+        DeprecationWarning, match=r"Channel\.modulate\(samples, eom=True\)"
+    ):
+        mod_samples = wf.modulated_samples(ch, eom=True).as_array()
     assert len(mod_samples) == wf.duration + start + end
     assert np.array_equal(mod_samples, expected)
+    assert wf._modulation_buffers(ch, eom=True) == (start, end)
+
+    with pytest.warns(
+        DeprecationWarning, match=r"Channel\.modulate\(samples, eom=True\)"
+    ):
+        wf.modulation_buffers(ch, eom=False)
+    with pytest.warns(
+        DeprecationWarning, match=r"Channel\.modulate\(samples, eom=True\)"
+    ):
+        wf.modulated_samples(ch, eom=False)
 
     no_bw_ch = Rydberg.Global(2 * np.pi * 20, 2 * np.pi * 2.5)
-    with pytest.raises(TypeError, match="does not have an EOM"):
-        wf.modulated_samples(no_bw_ch, eom=True)
-    assert wf.modulation_buffers(no_bw_ch, eom=True) == (0, 0)
+    with pytest.warns(
+        DeprecationWarning, match=r"Channel\.modulate\(samples, eom=True\)"
+    ):
+        with pytest.raises(TypeError, match="does not have an EOM"):
+            wf.modulated_samples(no_bw_ch, eom=True)
+    with pytest.warns(
+        DeprecationWarning, match=r"Channel\.modulate\(samples, eom=True\)"
+    ):
+        assert wf.modulation_buffers(no_bw_ch, eom=True) == (0, 0)
 
 
 @pytest.mark.parametrize(
