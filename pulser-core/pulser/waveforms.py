@@ -246,9 +246,13 @@ class Waveform(ABC):
             # so that the modulation is recalculated with the current samples
             self._modulated_samples.cache_clear()
             detach = False
-        start, end = self.modulation_buffers(channel)
         mod_samples = self._modulated_samples(channel, eom=eom)
-        tr = channel.rise_time
+        start, end = self.modulation_buffers(channel, eom=eom)
+        if eom:
+            assert channel.eom_config is not None
+            tr = channel.eom_config.rise_time
+        else:
+            tr = channel.rise_time
         trim = slice(tr - start, len(mod_samples) - tr + end)
         final_samples = mod_samples[trim]
         if detach:
@@ -270,7 +274,8 @@ class Waveform(ABC):
 
         Returns:
             The minimum buffer times at the start and end of
-            the samples, in ns.
+            the samples, in ns, or (0, 0) if the channel has no modulation
+            bandwidth.
         """
         if not channel.mod_bandwidth:
             return 0, 0
