@@ -251,6 +251,9 @@ class Sequence(Generic[DeviceType]):
         else:
             dmm_id = "dmm_0"
         # Get DetuningMap
+        # No need to look for a DetuningMap in call.args: config_detuning_map
+        # is always stored with keyword arguments (see
+        # `resolve_default_dmm_id`), so any other call is a config_slm_mask
         if "detuning_map" in call.kwargs:
             det_map = call.kwargs["detuning_map"]
         else:  # SLM case:
