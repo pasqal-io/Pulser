@@ -280,8 +280,8 @@ class Waveform(ABC):
 
         Args:
             channel: The channel modulating the waveform.
-            eom: Deprecated. Use ``Channel.modulate(samples, eom=True)``
-                instead.
+            eom: Deprecated. Whether to calculate the modulation buffers
+                with the EOM bandwidth.
 
         Returns:
             The minimum buffer times at the start and end of
@@ -291,8 +291,7 @@ class Waveform(ABC):
         if eom is not None:
             warnings.warn(
                 "The 'eom' argument of 'Waveform.modulation_buffers()' is "
-                "deprecated and will be removed in a future version. Use "
-                "'Channel.modulate(samples, eom=True)' instead.",
+                "deprecated and will be removed in a future version.",
                 DeprecationWarning,
                 stacklevel=2,
             )
