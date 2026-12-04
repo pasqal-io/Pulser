@@ -250,6 +250,23 @@ def test_dmm_declaration(reg, device, det_map, first_dmm_id):
         seq2.config_detuning_map(det_map, "dmm_0")
 
 
+def test_default_dmm_id_is_stored(reg, device, det_map):
+    seq = Sequence(reg, device)
+    seq.config_detuning_map(det_map)
+    seq.config_detuning_map(det_map)
+    seq.add_dmm_detuning(ConstantWaveform(100, -10), "dmm_1")
+    # The DMM IDs picked by default are stored, so the calls can be replayed
+    abstract = json.loads(seq.to_abstract_repr())
+    assert [
+        op["dmm_id"]
+        for op in abstract["operations"]
+        if op["op"] == "config_detuning_map"
+    ] == ["dmm_0", "dmm_1"]
+    new_device = dataclasses.replace(device, name="NewDevice")
+    new_seq = seq.with_new_device(new_device, strict=True)
+    assert list(new_seq.declared_channels) == ["dmm_0", "dmm_1"]
+
+
 def test_slm_declaration(reg, device, det_map):
     # Definining an SLM on a Device
     seq = Sequence(reg, device)
@@ -2522,7 +2539,10 @@ def test_draw_slm_mask_in_ising(
     seq1.add(pulse1, "ryd_glob")  # slm pulse between 0 and 400
     seq1.add(pulse2, "ryd_glob")
     seq1.config_slm_mask(targets)
-    mask_time = 400 + 2 * mymockdevice.channels["rydberg_global"].rise_time
+    # pulse1 waits for the DMM detuning to fall
+    mask_time = 400 + seq1._schedule["dmm_0"][-1].type.fall_time(
+        seq1.declared_channels["dmm_0"]
+    )
     assert seq1._slm_mask_time == [0, mask_time]
     assert seq1._schedule["dmm_0_1"].slots[1].type == Pulse.ConstantPulse(
         mask_time, 0, -100, 0

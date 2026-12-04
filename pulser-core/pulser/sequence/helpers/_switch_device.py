@@ -321,7 +321,7 @@ def switch_device(
                     call.name == "config_detuning_map"
                     or call.name == "config_slm_mask"
                 )
-                if "dmm_id" in sw_channel_kw_args:  # pragma: no cover
+                if "dmm_id" in sw_channel_kw_args:
                     dmm_called = _get_dmm_name(
                         sw_channel_kw_args["dmm_id"], dmm_calls
                     )
