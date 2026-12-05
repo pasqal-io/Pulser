@@ -71,6 +71,11 @@ class QutipConfig(EmulationConfig[QutipState]):
             being emulated.
         progress_bar: Whether or not to display the progress of the run
             of a trajectory inside qutip.
+        extended_duration: Optional total sequence sampling/emulation duration
+            (in ns). When set with ``with_modulation=True``, overrides the
+            content-dependent fall-time buffer so the emulation window stays
+            fixed regardless of pulse amplitude. Must be at least the sequence
+            duration.
 
     See Also:
         EmulationConfig: The base configuration class for an EmulatorBackend.
@@ -84,6 +89,8 @@ class QutipConfig(EmulationConfig[QutipState]):
     _operator_type = QutipOperator
 
     solver: Solver
+    extended_duration: int | None
+    """Optional fixed emulation duration in ns."""
 
     def __init__(
         self,
@@ -94,6 +101,7 @@ class QutipConfig(EmulationConfig[QutipState]):
         ) = Solver.DEFAULT,
         print_progress: bool = False,
         progress_bar: bool = False,
+        extended_duration: int | None = None,
         **backend_options: Any,
     ):
         """Initializes a QutipConfig."""
@@ -134,11 +142,26 @@ class QutipConfig(EmulationConfig[QutipState]):
                 f"Allowed solvers are: {allowed_str}."
             )
 
+        if extended_duration is not None and (
+            isinstance(extended_duration, bool)
+            or not isinstance(extended_duration, int)
+        ):
+            raise TypeError(
+                "When defined, `extended_duration` must be an integer, "
+                f"not {type(extended_duration)}."
+            )
+        if extended_duration is not None and extended_duration <= 0:
+            raise ValueError(
+                "`extended_duration` must be strictly positive, "
+                f"got {extended_duration}."
+            )
+
         super().__init__(
             sampling_rate=sampling_rate,
             solver=Solver(solver),
             print_progress=print_progress,
             progress_bar=progress_bar,
+            extended_duration=extended_duration,
             **backend_options,
         )
 
@@ -148,6 +171,7 @@ class QutipConfig(EmulationConfig[QutipState]):
             "solver",
             "print_progress",
             "progress_bar",
+            "extended_duration",
         }
 
     def _get_sampling_indices(self, total_duration_ns: int) -> np.ndarray:
