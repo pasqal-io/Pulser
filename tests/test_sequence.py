@@ -267,6 +267,20 @@ def test_default_dmm_id_is_stored(reg, device, det_map):
     assert list(new_seq.declared_channels) == ["dmm_0", "dmm_1"]
 
 
+@pytest.mark.parametrize("dmm_id", [(), ("dmm_0",)])
+@pytest.mark.parametrize("channel_id", ["rydberg_global", "mw_global"])
+def test_switch_device_slm_mask(reg, channel_id, dmm_id):
+    seq = Sequence(reg, MockDevice)
+    seq.declare_channel("ch0", channel_id)
+    seq.config_slm_mask(["q0"], *dmm_id)
+    seq.add(Pulse.ConstantPulse(100, 1, 0, 0), "ch0")
+    new_device = dataclasses.replace(MockDevice, name="NewDevice")
+    new_seq = seq.with_new_device(new_device, strict=True)
+    assert new_seq.declared_channels.keys() == seq.declared_channels.keys()
+    assert new_seq._slm_mask_targets == {"q0"}
+    assert new_seq._slm_mask_dmm == "dmm_0"
+
+
 def test_slm_declaration(reg, device, det_map):
     # Definining an SLM on a Device
     seq = Sequence(reg, device)
