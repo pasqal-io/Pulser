@@ -322,21 +322,25 @@ def switch_device(
                     or call.name == "config_slm_mask"
                 )
                 if "dmm_id" in sw_channel_kw_args:
-                    dmm_called = _get_dmm_name(
-                        sw_channel_kw_args["dmm_id"], dmm_calls
-                    )
-                    sw_channel_kw_args["dmm_id"] = channel_match[dmm_called]
+                    dmm_id = sw_channel_kw_args.pop("dmm_id")
+                elif len(sw_channel_args) > 1:
+                    dmm_id = sw_channel_args.pop(1)
                 else:
-                    dmm_called = _get_dmm_name(sw_channel_args[1], dmm_calls)
-                    sw_channel_args[1] = channel_match[dmm_called]
-                dmm_calls.append(dmm_called)
-                new_dmm_name = _get_dmm_name(
-                    channel_match[dmm_called],
-                    list(new_seq.declared_channels.keys()),
-                )
-                # Override channel match to use the new attributed dmm name
-                channel_match[dmm_called] = new_dmm_name
-                old_to_new_ch_name[dmm_called] = new_dmm_name
+                    # config_slm_mask is stored without its default dmm_id
+                    dmm_id = "dmm_0"
+                dmm_called = _get_dmm_name(dmm_id, dmm_calls)
+                # The SLM mask only declares a DMM in Ising mode (not in XY
+                # mode, for instance). Without a DMM, dmm_id is kept as is.
+                if dmm_called in channel_match:
+                    dmm_id = channel_match[dmm_called]
+                    dmm_calls.append(dmm_called)
+                    new_dmm_name = _get_dmm_name(
+                        dmm_id, list(new_seq.declared_channels.keys())
+                    )
+                    # Override channel match to use the new attributed dmm name
+                    channel_match[dmm_called] = new_dmm_name
+                    old_to_new_ch_name[dmm_called] = new_dmm_name
+                sw_channel_kw_args["dmm_id"] = dmm_id
             getattr(new_seq, call.name)(*sw_channel_args, **sw_channel_kw_args)
 
         if strict:
