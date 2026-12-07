@@ -35,6 +35,10 @@ except ImportError:  # pragma: no cover
 
 T = TypeVar("T", covariant=True)
 
+# Absolute tolerance for floating point errors when validating values
+# against their limits
+VALIDATION_TOLERANCE = 1e-6
+
 
 class TensorLike(Protocol[T]):
     """A type hint to signal that a parameter behaves like a torch Tensor."""
@@ -280,6 +284,30 @@ def pdist(a: AbstractArrayLike) -> AbstractArray:
     if a.is_tensor:
         return AbstractArray(torch.nn.functional.pdist(a.as_tensor()))
     return AbstractArray(scipy.spatial.distance.pdist(a.as_array()))
+
+
+def cdist(
+    a: Sequence[AbstractArrayLike], b: Sequence[AbstractArrayLike]
+) -> AbstractArray:
+    """Calculate distances between each pair of points in two collections.
+
+    Uses ``torch.cdist`` when either collection contains a torch tensor.
+    """
+    abst_a = tuple(map(AbstractArray, a))
+    abst_b = tuple(map(AbstractArray, b))
+    if any(arr.is_tensor for arr in (*abst_a, *abst_b)):
+        tensor_a = torch.stack([arr.as_tensor() for arr in abst_a])
+        tensor_b = torch.stack([arr.as_tensor() for arr in abst_b])
+        dtype = torch.promote_types(tensor_a.dtype, tensor_b.dtype)
+        return AbstractArray(
+            torch.cdist(tensor_a.to(dtype), tensor_b.to(dtype))
+        )
+    return AbstractArray(
+        scipy.spatial.distance.cdist(
+            [arr.as_array() for arr in abst_a],
+            [arr.as_array() for arr in abst_b],
+        )
+    )
 
 
 def concatenate(arrs: Sequence[AbstractArrayLike]) -> AbstractArray:

@@ -19,10 +19,12 @@ from functools import wraps
 from itertools import chain
 from typing import TYPE_CHECKING, Any, TypeVar, cast
 
+from pulser.channels.dmm import DMM
 from pulser.parametrized import Parametrized
 from pulser.sequence._call import _Call
 
 if TYPE_CHECKING:
+    from pulser.register.weight_maps import DetuningMap
     from pulser.sequence.sequence import Sequence
 
 F = TypeVar("F", bound=Callable)
@@ -93,6 +95,38 @@ def store(func: F) -> F:
         storage = self._calls if self._building else self._to_build_calls
         func(self, *args, **kwargs)
         storage.append(_Call(func.__name__, args, kwargs))
+
+    return cast(F, wrapper)
+
+
+def resolve_default_dmm_id(func: F) -> F:
+    """Picks a default DMM if no ``dmm_id`` is given.
+
+    The default is the first available DMM addressing the basis of the
+    current mode. Must be applied before ``store``, so that the stored
+    call holds the DMM ID it used when it is replayed.
+    """
+
+    @wraps(func)
+    def wrapper(
+        self: Sequence, detuning_map: DetuningMap, dmm_id: str | None = None
+    ) -> None:
+        if dmm_id is None:
+            for ch_id, ch_obj in self.available_channels.items():
+                if isinstance(ch_obj, DMM) and (
+                    ch_obj.basis == "XY"
+                    if self._in_xy
+                    else ch_obj.basis != "XY"
+                ):
+                    dmm_id = ch_id
+                    break
+            else:
+                raise ValueError(
+                    "No DMM channel is still available in device "
+                    f"{self.device.name!r}."
+                )
+        # Always stored as keywords, so that the stored call has one form
+        func(self, detuning_map=detuning_map, dmm_id=dmm_id)
 
     return cast(F, wrapper)
 

@@ -227,7 +227,7 @@ class Waveform(ABC):
         )
 
     def modulated_samples(
-        self, channel: Channel, eom: bool = False
+        self, channel: Channel, eom: bool | None = None
     ) -> pm.AbstractArray:
         """The waveform samples as output of a given channel.
 
@@ -235,20 +235,36 @@ class Waveform(ABC):
 
         Args:
             channel: The channel modulating the waveform.
-            eom: Whether to modulate for the EOM.
+            eom: Deprecated. Use ``Channel.modulate(samples, eom=True)``
+                instead.
 
         Returns:
             The array of samples after modulation.
         """
+        if eom is not None:
+            warnings.warn(
+                "The 'eom' argument of 'Waveform.modulated_samples()' is "
+                "deprecated and will be removed in a future version. Use "
+                "'Channel.modulate(samples, eom=True)' instead.",
+                DeprecationWarning,
+                stacklevel=2,
+            )
+            use_eom = eom
+        else:
+            use_eom = False
         detach = True  # We detach unless...
         if self.samples.requires_grad:
             # ... the samples require grad. In this case, we clear the cache
             # so that the modulation is recalculated with the current samples
             self._modulated_samples.cache_clear()
             detach = False
-        start, end = self.modulation_buffers(channel)
-        mod_samples = self._modulated_samples(channel, eom=eom)
-        tr = channel.rise_time
+        mod_samples = self._modulated_samples(channel, eom=use_eom)
+        start, end = self._modulation_buffers(channel, eom=use_eom)
+        if use_eom:
+            assert channel.eom_config is not None
+            tr = channel.eom_config.rise_time
+        else:
+            tr = channel.rise_time
         trim = slice(tr - start, len(mod_samples) - tr + end)
         final_samples = mod_samples[trim]
         if detach:
@@ -257,21 +273,37 @@ class Waveform(ABC):
             return pm.AbstractArray(final_samples.as_array(detach=True))
         return final_samples
 
-    @functools.lru_cache()
     def modulation_buffers(
-        self, channel: Channel, eom: bool = False
+        self, channel: Channel, eom: bool | None = None
     ) -> tuple[int, int]:
         """The minimal buffers needed around a modulated waveform.
 
         Args:
             channel: The channel modulating the waveform.
-            eom: Whether to calculate the modulation buffers with
-                the EOM bandwidth.
+            eom: Deprecated. Whether to calculate the modulation buffers
+                with the EOM bandwidth.
 
         Returns:
             The minimum buffer times at the start and end of
-            the samples, in ns.
+            the samples, in ns, or (0, 0) if the channel has no modulation
+            bandwidth.
         """
+        if eom is not None:
+            warnings.warn(
+                "The 'eom' argument of 'Waveform.modulation_buffers()' is "
+                "deprecated and will be removed in a future version.",
+                DeprecationWarning,
+                stacklevel=2,
+            )
+            use_eom = eom
+        else:
+            use_eom = False
+        return self._modulation_buffers(channel, eom=use_eom)
+
+    @functools.lru_cache()
+    def _modulation_buffers(
+        self, channel: Channel, eom: bool = False
+    ) -> tuple[int, int]:
         if not channel.mod_bandwidth:
             return 0, 0
 

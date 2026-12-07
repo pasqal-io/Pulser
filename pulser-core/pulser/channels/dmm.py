@@ -241,9 +241,7 @@ class DMM(Channel):
                 (defaults to a detuning map with weight 1.0).
         """
         super().validate_pulse(pulse)
-        round_detuning = pm.round(pulse.detuning.samples, 6).as_array(
-            detach=True
-        )
+        detuning = pulse.detuning.samples.as_array(detach=True)
         sign = self._detuning_sign
         local_limit, total_limit = (
             getattr(self, limit) for limit in self._detuning_limits
@@ -256,7 +254,7 @@ class DMM(Channel):
             banned, extremum, side = "positive", "minimum", "bottom"
             exceeds, keep = "below", "above"
         # Check that the detuning has the sign imposed by the basis
-        wrong_sign = sign * round_detuning < 0
+        wrong_sign = sign * detuning < -pm.VALIDATION_TOLERANCE
         if np.any(wrong_sign):
             raise ValueError(
                 f"The detuning in a DMM must not be {banned}; it is "
@@ -265,13 +263,12 @@ class DMM(Channel):
                 f"{pulse.detuning!r}."
             )
         # Check that the detuning on each atom is within the local limit
-        extreme_detuning = (
-            np.max(round_detuning) if sign > 0 else np.min(round_detuning)
-        )
+        extreme_detuning = np.max(detuning) if sign > 0 else np.min(detuning)
         max_weight = np.max(detuning_map.weights)
         if (
             local_limit is not None
-            and sign * max_weight * extreme_detuning > sign * local_limit
+            and sign * max_weight * extreme_detuning
+            > sign * local_limit + pm.VALIDATION_TOLERANCE
         ):
             raise ValueError(
                 f"For a detuning map with a maximum weight of {max_weight},"
@@ -286,7 +283,8 @@ class DMM(Channel):
         sum_weight = np.sum(detuning_map.weights)
         if (
             total_limit is not None
-            and sign * sum_weight * extreme_detuning > sign * total_limit
+            and sign * sum_weight * extreme_detuning
+            > sign * total_limit + pm.VALIDATION_TOLERANCE
         ):
             raise ValueError(
                 "For a detuning map with a total summed weight of "
@@ -305,12 +303,13 @@ class DMM(Channel):
             # All weights are zero, skip min_avg_abs_detuning validation
             return
 
-        avg_abs_detuning = np.average(np.abs(round_detuning))
+        avg_abs_detuning = np.average(np.abs(detuning))
         min_non_zero_weight = np.min(weights_arr[non_zero_weight_inds])
+        weighted_avg = min_non_zero_weight * avg_abs_detuning
         if (
-            0
-            < min_non_zero_weight * avg_abs_detuning
-            < self.min_avg_abs_detuning
+            pm.VALIDATION_TOLERANCE
+            < weighted_avg
+            < self.min_avg_abs_detuning - pm.VALIDATION_TOLERANCE
         ):
             raise ValueError(
                 "For a detuning map with a minimum non-zero weight of "
