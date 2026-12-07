@@ -251,7 +251,11 @@ def test_dmm_declaration(reg, device, det_map, first_dmm_id):
     assert set(seq2.available_channels) == {"mw_global", "dmm_0", "dmm_1"}
     with pytest.raises(
         ValueError,
-        match="cannot work simultaneously with the declared 'Microwave'",
+        match=re.escape(
+            "DMM 'dmm_0' addresses the 'ground-rydberg' basis, so it cannot "
+            "be configured in XY mode; only a DMM addressing the 'XY' basis "
+            "can."
+        ),
     ):
         seq2.config_detuning_map(det_map, "dmm_0")
 
@@ -294,14 +298,15 @@ def test_dmm_declaration_xy(reg, det_map):
     with pytest.raises(ValueError, match="No DMM channel is still available"):
         seq.config_detuning_map(det_map)
 
-    # But it is not available on a sequence in Ising mode
+    # But it is rejected on a sequence in Ising mode
     seq = Sequence(reg, MockDevice)
     seq.declare_channel("ch0", "rydberg_global")
     with pytest.raises(
         ValueError,
         match=re.escape(
-            "DMM dmm_1 is not available; still available DMM channels "
-            "are ['dmm_0']."
+            "DMM 'dmm_1' addresses the 'XY' basis, so it cannot be "
+            "configured in Ising mode; only a DMM addressing the "
+            "'ground-rydberg' basis can."
         ),
     ):
         seq.config_detuning_map(det_map, "dmm_1")

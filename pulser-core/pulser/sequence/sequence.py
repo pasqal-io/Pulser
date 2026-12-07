@@ -709,10 +709,18 @@ class Sequence(Generic[DeviceType]):
             )
 
         dmm_ch = self.device.dmm_channels[dmm_id]
+        # Only a DMM addressing the basis of the current mode is accepted
         if self._in_xy and dmm_ch.basis != "XY":
             raise ValueError(
-                f"DMM '{dmm_ch}' cannot work simultaneously "
-                "with the declared 'Microwave' channel."
+                f"DMM {dmm_id!r} addresses the {dmm_ch.basis!r} basis, so "
+                "it cannot be configured in XY mode; only a DMM addressing "
+                "the 'XY' basis can."
+            )
+        if self._in_ising and dmm_ch.basis == "XY":
+            raise ValueError(
+                f"DMM {dmm_id!r} addresses the 'XY' basis, so it cannot be "
+                "configured in Ising mode; only a DMM addressing the "
+                "'ground-rydberg' basis can."
             )
         if dmm_id not in self.available_channels:
             still_available = [
