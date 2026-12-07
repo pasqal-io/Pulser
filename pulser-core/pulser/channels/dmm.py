@@ -26,7 +26,12 @@ from pulser.json.utils import get_dataclass_defaults
 from pulser.pulse import Pulse
 from pulser.register.weight_maps import DetuningMap
 
-OPTIONAL_ABSTR_DMM_FIELDS = ["total_bottom_detuning", "min_avg_abs_detuning"]
+OPTIONAL_ABSTR_DMM_FIELDS = [
+    "total_bottom_detuning",
+    "min_avg_abs_detuning",
+    "top_detuning",
+    "total_top_detuning",
+]
 
 
 @dataclass(init=True, frozen=True)
@@ -37,14 +42,19 @@ class DMM(Channel):
     (of zero amplitude and phase). These detuning Pulses are locally weighted
     by the weights of a `DetuningMap`, such that qubits experience a detuning
     map spot i.e. a detuning pulse equal to
-    (detuning map weight on this qubit)*(detuning pulse value). The detuning
-    of the pulses added to a DMM has to be negative in the 'ground-rydberg'
-    basis and positive in the 'XY' basis, such that each detuning map spot is
-    between 0 and `bottom_detuning`, and that the sum of all the detuning map
-    spots is between 0 and `total_bottom_detuning`. By default, this
-    Channel targets the transition between the ground and rydberg states,
-    thus encoding the 'ground-rydberg' basis, but it can also target the
-    transition between two rydberg states, encoding the 'XY' basis.
+    (detuning map weight on this qubit)*(detuning pulse value).
+
+    By default, this Channel targets the transition between the ground and
+    rydberg states, thus encoding the 'ground-rydberg' basis. The detuning of
+    the pulses added to it has to be negative, such that each detuning map
+    spot is between 0 and `bottom_detuning`, and that the sum of all the
+    detuning map spots is above `total_bottom_detuning`.
+
+    It can also target the transition between two rydberg states, thus
+    encoding the 'XY' basis. The detuning of the pulses added to it then has
+    to be positive, such that each detuning map spot is between 0 and
+    `top_detuning`, and that the sum of all the detuning map spots is below
+    `total_top_detuning`.
 
     Note:
         The protocol to add pulses to the DMM Channel is by default
@@ -52,16 +62,22 @@ class DMM(Channel):
 
     Args:
         bottom_detuning: Minimum possible detuning per detuning map spot
-            (in rad/µs) in the 'ground-rydberg' basis, maximum possible
-            detuning in the 'XY' basis.
+            (in rad/µs); must be below zero. Only for a DMM addressing the
+            'ground-rydberg' basis.
         total_bottom_detuning: Minimum possible total detuning summed over all
-            detuning map spots (in rad/µs) in the 'ground-rydberg' basis,
-            maximum possible total detuning in the 'XY' basis.
+            detuning map spots (in rad/µs); must be below zero. Only for a
+            DMM addressing the 'ground-rydberg' basis.
         min_avg_abs_detuning: The minimum acceptable value for the average
             absolute detuning (in rad/µs) applied on any detuning
             map spot (when not 0). Defaults to 0.
         basis: The basis addressed by this DMM, either 'ground-rydberg' or
             'XY'. Defaults to 'ground-rydberg'.
+        top_detuning: Maximum possible detuning per detuning map spot
+            (in rad/µs); must be above zero. Only for a DMM addressing the
+            'XY' basis.
+        total_top_detuning: Maximum possible total detuning summed over all
+            detuning map spots (in rad/µs); must be above zero. Only for a
+            DMM addressing the 'XY' basis.
         clock_period: The duration of a clock cycle (in ns). The duration of a
             pulse or delay instruction is enforced to be a multiple of the
             clock cycle.
@@ -76,6 +92,8 @@ class DMM(Channel):
     total_bottom_detuning: float | None = None
     min_avg_abs_detuning: float = 0.0
     basis: Literal["ground-rydberg", "XY"] = "ground-rydberg"
+    top_detuning: float | None = None
+    total_top_detuning: float | None = None
     addressing: Literal["Global"] = field(
         default="Global", init=False, repr=False
     )
@@ -100,29 +118,60 @@ class DMM(Channel):
 
     def __post_init__(self) -> None:
         super().__post_init__()
-        sign = self._detuning_sign
-        sign_name = "positive" if sign > 0 else "negative"
-        if self.bottom_detuning and sign * self.bottom_detuning < 0:
+        # Each basis bounds the detuning with its own pair of limits
+        local_limit, total_limit = self._detuning_limits
+        for limit in (
+            "bottom_detuning",
+            "total_bottom_detuning",
+            "top_detuning",
+            "total_top_detuning",
+        ):
+            value = getattr(self, limit)
+            if value is not None and limit not in self._detuning_limits:
+                raise ValueError(
+                    f"A DMM addressing the {self.basis!r} basis can't define "
+                    f"{limit!r} (got {value}); its detuning is bounded by "
+                    f"{local_limit!r} and {total_limit!r} instead."
+                )
+        if self.bottom_detuning and self.bottom_detuning > 0:
             raise ValueError(
-                f"'bottom_detuning' must be {sign_name} (got "
+                "'bottom_detuning' must be negative (got "
                 f"{self.bottom_detuning})."
             )
         if self.total_bottom_detuning:
-            if sign * self.total_bottom_detuning < 0:
+            if self.total_bottom_detuning > 0:
                 raise ValueError(
-                    f"'total_bottom_detuning' must be {sign_name} "
+                    "'total_bottom_detuning' must be negative "
                     f"(got {self.total_bottom_detuning})."
                 )
             if (
                 self.bottom_detuning
-                and sign * self.bottom_detuning
-                > sign * self.total_bottom_detuning
+                and self.bottom_detuning < self.total_bottom_detuning
             ):
                 raise ValueError(
                     f"'total_bottom_detuning' (got "
-                    f"{self.total_bottom_detuning}) must be "
-                    f"{'higher' if sign > 0 else 'lower'} than "
+                    f"{self.total_bottom_detuning}) must be lower than "
                     f"'bottom_detuning' (got {self.bottom_detuning})."
+                )
+        if self.top_detuning and self.top_detuning < 0:
+            raise ValueError(
+                "'top_detuning' must be positive (got "
+                f"{self.top_detuning})."
+            )
+        if self.total_top_detuning:
+            if self.total_top_detuning < 0:
+                raise ValueError(
+                    "'total_top_detuning' must be positive "
+                    f"(got {self.total_top_detuning})."
+                )
+            if (
+                self.top_detuning
+                and self.top_detuning > self.total_top_detuning
+            ):
+                raise ValueError(
+                    f"'total_top_detuning' (got "
+                    f"{self.total_top_detuning}) must be higher than "
+                    f"'top_detuning' (got {self.top_detuning})."
                 )
         if self.min_avg_abs_detuning < 0:
             raise ValueError(
@@ -131,18 +180,34 @@ class DMM(Channel):
             )
         if (
             self.bottom_detuning
-            and self.min_avg_abs_detuning >= sign * self.bottom_detuning
+            and self.min_avg_abs_detuning >= -self.bottom_detuning
         ):
+            bottom_detuning = self.bottom_detuning
             raise ValueError(
                 f"'min_avg_abs_detuning' (got {self.min_avg_abs_detuning}) "
-                "must be lower than or equal to "
-                f"abs(bottom_detuning)={abs(self.bottom_detuning)}."
+                f"must be lower than or equal to {-bottom_detuning=}."
+            )
+        if (
+            self.top_detuning
+            and self.min_avg_abs_detuning >= self.top_detuning
+        ):
+            top_detuning = self.top_detuning
+            raise ValueError(
+                f"'min_avg_abs_detuning' (got {self.min_avg_abs_detuning}) "
+                f"must be lower than or equal to {top_detuning=}."
             )
 
     @property
     def _detuning_sign(self) -> int:
         """The sign the detuning applied by this DMM must have."""
         return 1 if self.basis == "XY" else -1
+
+    @property
+    def _detuning_limits(self) -> tuple[str, str]:
+        """The local and total limits of the detuning in the DMM's basis."""
+        if self.basis == "XY":
+            return ("top_detuning", "total_top_detuning")
+        return ("bottom_detuning", "total_bottom_detuning")
 
     @property
     def _internal_param_valid_options(self) -> dict[str, tuple[str, ...]]:
@@ -153,7 +218,8 @@ class DMM(Channel):
         }
 
     def _undefined_fields(self) -> list[str]:
-        optional = ["bottom_detuning", "max_duration", "total_bottom_detuning"]
+        local_limit, total_limit = self._detuning_limits
+        optional = [local_limit, "max_duration", total_limit]
         return [field for field in optional if getattr(self, field) is None]
 
     def is_virtual(self) -> bool:
@@ -179,11 +245,16 @@ class DMM(Channel):
             detach=True
         )
         sign = self._detuning_sign
-        banned = "negative" if sign > 0 else "positive"
+        local_limit, total_limit = (
+            getattr(self, limit) for limit in self._detuning_limits
+        )
+        # The limits are a bottom in 'ground-rydberg' and a top in 'XY'
         if sign > 0:
-            extremum, exceeds, keep = "maximum", "above", "below"
+            banned, extremum, side = "negative", "maximum", "top"
+            exceeds, keep = "above", "below"
         else:
-            extremum, exceeds, keep = "minimum", "below", "above"
+            banned, extremum, side = "positive", "minimum", "bottom"
+            exceeds, keep = "below", "above"
         # Check that the detuning has the sign imposed by the basis
         wrong_sign = sign * round_detuning < 0
         if np.any(wrong_sign):
@@ -193,38 +264,38 @@ class DMM(Channel):
                 f"{_format_violation_times(wrong_sign)} in detuning "
                 f"{pulse.detuning!r}."
             )
-        # Check that detuning on each atom does not exceed bottom_detuning
-        # Multiplying by the sign gives the magnitudes to compare
-        abs_detuning = np.max(sign * round_detuning)
-        extreme_detuning = sign * abs_detuning
+        # Check that the detuning on each atom is within the local limit
+        extreme_detuning = (
+            np.max(round_detuning) if sign > 0 else np.min(round_detuning)
+        )
         max_weight = np.max(detuning_map.weights)
         if (
-            self.bottom_detuning is not None
-            and max_weight * abs_detuning > sign * self.bottom_detuning
+            local_limit is not None
+            and sign * max_weight * extreme_detuning > sign * local_limit
         ):
             raise ValueError(
                 f"For a detuning map with a maximum weight of {max_weight},"
                 f" a DMM pulse with {extremum} detuning {extreme_detuning} "
-                f"rad/µs goes {exceeds} the local bottom "
-                f"detuning of the DMM ({self.bottom_detuning} rad/µs). "
+                f"rad/µs goes {exceeds} the local {side} "
+                f"detuning of the DMM ({local_limit} rad/µs). "
                 f"To respect this constraint, keep the detuning {keep} "
-                f"{self.bottom_detuning/max_weight} rad/µs. Got pulse "
+                f"{local_limit/max_weight} rad/µs. Got pulse "
                 f"{pulse!r}."
             )
-        # Check that the total detuning does not exceed total_bottom_detuning
+        # Check that the total detuning is within the total limit
         sum_weight = np.sum(detuning_map.weights)
         if (
-            self.total_bottom_detuning is not None
-            and sum_weight * abs_detuning > sign * self.total_bottom_detuning
+            total_limit is not None
+            and sign * sum_weight * extreme_detuning > sign * total_limit
         ):
             raise ValueError(
                 "For a detuning map with a total summed weight of "
                 f"{sum_weight}, the total applied detuning from a DMM pulse "
                 f"with {extremum} detuning {extreme_detuning} rad/µs goes "
-                f"{exceeds} the total bottom detuning "
-                f"of the DMM ({self.total_bottom_detuning} rad/µs). "
+                f"{exceeds} the total {side} detuning "
+                f"of the DMM ({total_limit} rad/µs). "
                 f"To respect this constraint, keep the detuning {keep} "
-                f"{self.total_bottom_detuning/sum_weight} rad/µs."
+                f"{total_limit/sum_weight} rad/µs."
             )
 
         weights_arr = np.array(detuning_map.weights)

@@ -24,7 +24,7 @@
           "type": "string"
         },
         "bottom_detuning": {
-          "description": "Minimum possible detuning per trap (in rad/µs), must be below zero in the 'ground-rydberg' basis and above zero in the 'XY' basis.",
+          "description": "Minimum possible detuning per trap (in rad/µs), must be below zero. Only defined in the 'ground-rydberg' basis.",
           "type": [
             "number",
             "null"
@@ -112,8 +112,22 @@
           ],
           "description": "The propagation direction of the beam leaving the channel."
         },
+        "top_detuning": {
+          "description": "Maximum possible detuning per trap (in rad/µs), must be above zero. Only defined in the 'XY' basis.",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "total_bottom_detuning": {
-          "description": "Minimum possible detuning of the whole DMM channel (in rad/µs), must be below zero in the 'ground-rydberg' basis and above zero in the 'XY' basis.",
+          "description": "Minimum possible detuning of the whole DMM channel (in rad/µs), must be below zero. Only defined in the 'ground-rydberg' basis.",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "total_top_detuning": {
+          "description": "Maximum possible detuning of the whole DMM channel (in rad/µs), must be above zero. Only defined in the 'XY' basis.",
           "type": [
             "number",
             "null"
@@ -2013,8 +2027,11 @@
           "type": "string"
         },
         "bottom_detuning": {
-          "description": "Minimum possible detuning per trap (in rad/µs), must be below zero in the 'ground-rydberg' basis and above zero in the 'XY' basis.",
-          "type": "number"
+          "description": "Minimum possible detuning per trap (in rad/µs), must be below zero. Only defined in the 'ground-rydberg' basis.",
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "clock_period": {
           "description": "The duration of a clock cycle (in ns).",
@@ -2095,8 +2112,22 @@
           ],
           "description": "The propagation direction of the beam leaving the channel."
         },
+        "top_detuning": {
+          "description": "Maximum possible detuning per trap (in rad/µs), must be above zero. Only defined in the 'XY' basis.",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "total_bottom_detuning": {
-          "description": "Minimum possible detuning of the whole DMM channel (in rad/µs), must be below zero in the 'ground-rydberg' basis and above zero in the 'XY' basis.",
+          "description": "Minimum possible detuning of the whole DMM channel (in rad/µs), must be below zero. Only defined in the 'ground-rydberg' basis.",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "total_top_detuning": {
+          "description": "Maximum possible detuning of the whole DMM channel (in rad/µs), must be above zero. Only defined in the 'XY' basis.",
           "type": [
             "number",
             "null"

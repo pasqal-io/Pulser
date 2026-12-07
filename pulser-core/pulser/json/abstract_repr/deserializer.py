@@ -353,7 +353,7 @@ def _deserialize_channel(obj: dict[str, Any]) -> Channel:
     params: dict[str, Any] = {}
     channel_cls: Type[Channel]
     if "bottom_detuning" in obj:
-        # Only a DMM has a bottom detuning, whichever basis it addresses
+        # Every DMM has a bottom detuning, which is null in the 'XY' basis
         channel_cls = DMM
     elif obj["basis"] == "ground-rydberg":
         channel_cls = Rydberg

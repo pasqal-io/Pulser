@@ -415,7 +415,7 @@ class TestDMM:
             ValueError,
             match=re.escape(
                 "'min_avg_abs_detuning' (got 10.1) must be lower than or equal"
-                " to abs(bottom_detuning)=10."
+                " to -bottom_detuning=10."
             ),
         ):
             DMM(min_avg_abs_detuning=10.1, bottom_detuning=-10)
@@ -530,8 +530,8 @@ class TestDMM:
     @pytest.fixture
     def xy_dmm(self):
         return DMM(
-            bottom_detuning=1,
-            total_bottom_detuning=10,
+            top_detuning=1,
+            total_top_detuning=10,
             min_avg_abs_detuning=0.1,
             clock_period=1,
             min_duration=1,
@@ -543,38 +543,70 @@ class TestDMM:
     def test_init_xy(self, xy_dmm):
         assert not xy_dmm.is_virtual()
         assert xy_dmm.basis == "XY"
-        assert xy_dmm.bottom_detuning == 1
-        assert xy_dmm.total_bottom_detuning == 10
+        assert xy_dmm.top_detuning == 1
+        assert xy_dmm.total_top_detuning == 10
+        assert xy_dmm.bottom_detuning is None
+        assert xy_dmm.total_bottom_detuning is None
         with pytest.raises(
             ValueError,
-            match=re.escape("'bottom_detuning' must be positive (got -1)."),
+            match=re.escape("'top_detuning' must be positive (got -1)."),
         ):
-            DMM(bottom_detuning=-1, basis="XY")
+            DMM(top_detuning=-1, basis="XY")
+        with pytest.raises(
+            ValueError,
+            match=re.escape("'total_top_detuning' must be positive (got -10)"),
+        ):
+            DMM(total_top_detuning=-10, basis="XY")
         with pytest.raises(
             ValueError,
             match=re.escape(
-                "'total_bottom_detuning' must be positive (got -10)"
+                "'total_top_detuning' (got 1) must be higher than "
+                "'top_detuning' (got 10)"
             ),
         ):
-            DMM(total_bottom_detuning=-10, basis="XY")
-        with pytest.raises(
-            ValueError,
-            match=re.escape(
-                "'total_bottom_detuning' (got 1) must be higher than "
-                "'bottom_detuning' (got 10)"
-            ),
-        ):
-            DMM(total_bottom_detuning=1, bottom_detuning=10, basis="XY")
+            DMM(total_top_detuning=1, top_detuning=10, basis="XY")
         with pytest.raises(
             ValueError,
             match=re.escape(
                 "'min_avg_abs_detuning' (got 10.1) must be lower than or equal"
-                " to abs(bottom_detuning)=10."
+                " to top_detuning=10."
             ),
         ):
-            DMM(min_avg_abs_detuning=10.1, bottom_detuning=10, basis="XY")
+            DMM(min_avg_abs_detuning=10.1, top_detuning=10, basis="XY")
+
+    @pytest.mark.parametrize(
+        "basis, limit, value",
+        [
+            ("XY", "bottom_detuning", -1),
+            ("XY", "total_bottom_detuning", -10),
+            ("ground-rydberg", "top_detuning", 1),
+            ("ground-rydberg", "total_top_detuning", 0),
+        ],
+    )
+    def test_limits_of_other_basis(self, basis, limit, value):
+        # Each basis bounds the detuning with its own pair of limits
+        side = "top" if basis == "XY" else "bottom"
+        with pytest.raises(
+            ValueError,
+            match=re.escape(
+                f"A DMM addressing the {basis!r} basis can't define "
+                f"{limit!r} (got {value}); its detuning is bounded by "
+                f"'{side}_detuning' and 'total_{side}_detuning' instead."
+            ),
+        ):
+            DMM(basis=basis, **{limit: value})
 
     def test_validate_pulse_xy(self, xy_dmm):
+        # both local and total top detuning must be defined to have a
+        # physical DMM in the XY basis
+        virtual_local_dmm = DMM(top_detuning=1, basis="XY")
+        virtual_dmm = DMM(total_top_detuning=10, basis="XY")
+        assert DMM(basis="XY")._undefined_fields() == [
+            "top_detuning",
+            "total_top_detuning",
+        ]
+        assert virtual_local_dmm.is_virtual() and virtual_dmm.is_virtual()
+
         # Detuning applied to a DMM in the XY basis must be positive
         neg_det_pulse = Pulse.ConstantPulse(100, 0, -1e-3, 0)
         with pytest.raises(
@@ -587,21 +619,24 @@ class TestDMM:
             xy_dmm.validate_pulse(neg_det_pulse)
 
         # Local detuning is given by Pulse.detuning * local_weight
-        det_value = xy_dmm.bottom_detuning + 0.01
+        det_value = xy_dmm.top_detuning + 0.01
         too_high_pulse = Pulse.ConstantPulse(100, 0, det_value, 0)
         with pytest.raises(
             ValueError,
             match=re.escape(
                 "For a detuning map with a maximum weight of 1.0, a DMM pulse "
                 f"with maximum detuning {det_value} rad/µs "
-                "goes above the local bottom detuning of the DMM "
-                f"({xy_dmm.bottom_detuning} rad/µs). "
+                "goes above the local top detuning of the DMM "
+                f"({xy_dmm.top_detuning} rad/µs). "
                 "To respect this constraint, keep the detuning below "
-                f"{float(xy_dmm.bottom_detuning)} rad/µs."
+                f"{float(xy_dmm.top_detuning)} rad/µs."
             ),
         ):
             # tested with detuning map with weight 1
             xy_dmm.validate_pulse(too_high_pulse)
+
+        # Should be valid in a virtual DMM without local top detuning
+        virtual_dmm.validate_pulse(too_high_pulse)
 
         # Not too high if weights of detuning map are lower than 1
         det_map = TriangularLatticeLayout(100, 10).define_detuning_map(
@@ -614,14 +649,17 @@ class TestDMM:
                 "For a detuning map with a total summed weight of "
                 f"{summed_weight}, the total applied detuning from a DMM pulse"
                 f" with maximum detuning {det_value} rad/µs goes above the "
-                "total bottom detuning of the DMM "
-                f"({xy_dmm.total_bottom_detuning} rad/µs). "
+                "total top detuning of the DMM "
+                f"({xy_dmm.total_top_detuning} rad/µs). "
                 "To respect this constraint, keep the detuning below "
-                f"{xy_dmm.total_bottom_detuning/summed_weight} rad/µs."
+                f"{xy_dmm.total_top_detuning/summed_weight} rad/µs."
             ),
         ):
-            # local detunings match bottom_detuning, global don't
+            # local detunings respect top_detuning, global don't
             xy_dmm.validate_pulse(too_high_pulse, det_map)
 
-        # A positive detuning respecting both bounds is valid
+        # Should be valid in a virtual DMM without total top detuning
+        virtual_local_dmm.validate_pulse(too_high_pulse, det_map)
+
+        # A positive detuning respecting both limits is valid
         xy_dmm.validate_pulse(Pulse.ConstantPulse(100, 0, 0.5, 0))

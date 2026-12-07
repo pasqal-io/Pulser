@@ -855,7 +855,8 @@ class TestDevice:
             DMM(total_bottom_detuning=-10),
             DMM(min_avg_abs_detuning=0.1),
             DMM(basis="XY"),
-            DMM(bottom_detuning=10, total_bottom_detuning=20, basis="XY"),
+            DMM(top_detuning=10, basis="XY"),
+            DMM(top_detuning=10, total_top_detuning=20, basis="XY"),
         ],
     )
     def test_optional_DMM_fields(self, dmm_ch_obj):
@@ -863,6 +864,30 @@ class TestDevice:
         dev_str = device.to_abstract_repr()
         assert device == deserialize_device(dev_str)
         assert device == VirtualDevice.from_abstract_repr(dev_str)
+        # Undefined optional limits are left out of the serialized DMM
+        (dmm_obj,) = json.loads(dev_str)["dmm_objects"]
+        for limit in ("total_bottom_detuning", "top_detuning"):
+            assert (limit in dmm_obj) == (
+                getattr(dmm_ch_obj, limit) is not None
+            )
+
+    def test_physical_xy_dmm(self):
+        xy_dmm = DMM(
+            top_detuning=10,
+            total_top_detuning=20,
+            clock_period=4,
+            min_duration=16,
+            max_duration=2**26,
+            basis="XY",
+        )
+        device = replace(DigitalAnalogDevice, dmm_objects=(xy_dmm,))
+        dev_str = device.to_abstract_repr()
+        (dmm_obj,) = json.loads(dev_str)["dmm_objects"]
+        assert dmm_obj["bottom_detuning"] is None
+        assert dmm_obj["top_detuning"] == 10
+        assert dmm_obj["total_top_detuning"] == 20
+        assert device == deserialize_device(dev_str)
+        assert device == Device.from_abstract_repr(dev_str)
 
 
 def validate_schema(instance):
