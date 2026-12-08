@@ -251,10 +251,11 @@ class Sequence(Generic[DeviceType]):
         else:
             dmm_id = "dmm_0"
         # Get DetuningMap
+        # No need to look for a DetuningMap in call.args: config_detuning_map
+        # is always stored with keyword arguments (see
+        # `resolve_default_dmm_id`), so any other call is a config_slm_mask
         if "detuning_map" in call.kwargs:
             det_map = call.kwargs["detuning_map"]
-        elif isinstance(call.args[0], DetuningMap):
-            det_map = call.args[0]
         else:  # SLM case:
             det_map = self._slm_detuning_map(set(call.args[0]))
         return (dmm_id, det_map)
@@ -271,7 +272,7 @@ class Sequence(Generic[DeviceType]):
                 call.name == "config_slm_mask"
                 or call.name == "config_detuning_map"
             ):
-                (dmm_id, _) = self._get_dmm_id_detuning_map(call)
+                dmm_id, _ = self._get_dmm_id_detuning_map(call)
                 dmm_name = _get_dmm_name(
                     dmm_id, list(all_declared_channels.keys())
                 )
@@ -650,6 +651,7 @@ class Sequence(Generic[DeviceType]):
             self._set_slm_mask_dmm(dmm_id, targets)
         self._slm_mask_targets = targets
 
+    @seq_decorators.resolve_default_dmm_id
     @seq_decorators.store
     @seq_decorators.conditionally_block()
     def config_detuning_map(
@@ -673,17 +675,8 @@ class Sequence(Generic[DeviceType]):
                 available (start by "dmm" ) and the associated description. If
                 not given, takes the first available DMM in the device.
         """
-        if dmm_id is None:
-            for ch_id, ch_obj in self.available_channels.items():
-                if isinstance(ch_obj, DMM):
-                    dmm_id = ch_id
-                    break
-            else:
-                raise ValueError(
-                    "No DMM channel is still available in device "
-                    f"{self.device.name!r}."
-                )
-
+        # Set by seq_decorators.resolve_default_dmm_id if not given
+        assert dmm_id is not None
         self._config_detuning_map(detuning_map, dmm_id)
 
     def _config_detuning_map(
@@ -1949,7 +1942,13 @@ class Sequence(Generic[DeviceType]):
             ``json.dumps``: Built-in function for serialization to a JSON
             formatted string.
         """
-        return json.dumps(self, cls=PulserEncoder, **kwargs)
+        with warnings.catch_warnings():
+            warnings.filterwarnings(
+                "ignore",
+                message="Direct usage of 'PulserEncoder",
+                category=DeprecationWarning,
+            )
+            return json.dumps(self, cls=PulserEncoder, **kwargs)
 
     def to_abstract_repr(
         self,
@@ -2015,6 +2014,11 @@ class Sequence(Generic[DeviceType]):
                 the serialization of a ``Sequence`` through
                 ``Sequence.serialize()``.
 
+        Note:
+            Only the builder calls and classmethods listed in
+            ``pulser.json.supported`` are replayed; any other call raises
+            a ``SerializationError``.
+
         Other Parameters:
             kwargs: Valid keyword-arguments for ``json.loads()``, except for
                 ``cls`` and ``object_hook``.
@@ -2036,7 +2040,13 @@ class Sequence(Generic[DeviceType]):
                 "The given JSON formatted string does not encode a Sequence."
             )
 
-        return cast(Sequence, json.loads(obj, cls=PulserDecoder, **kwargs))
+        with warnings.catch_warnings():
+            warnings.filterwarnings(
+                "ignore",
+                message="Direct usage of 'PulserDecoder",
+                category=DeprecationWarning,
+            )
+            return cast(Sequence, json.loads(obj, cls=PulserDecoder, **kwargs))
 
     @staticmethod
     def from_abstract_repr(obj_str: str) -> Sequence:
@@ -2653,12 +2663,13 @@ class Sequence(Generic[DeviceType]):
                     pm.AbstractArray(amp_on), *switching_beams
                 )
                 if channel_obj.max_abs_detuning is not None:
+                    max_det = (
+                        channel_obj.max_abs_detuning + pm.VALIDATION_TOLERANCE
+                    )
                     assert (
-                        detuning_off - lightshift
-                        >= -channel_obj.max_abs_detuning
+                        detuning_off - lightshift >= -max_det
                         if lightshift < 0
-                        else detuning_off - lightshift
-                        <= channel_obj.max_abs_detuning
+                        else detuning_off - lightshift <= max_det
                     )
                 # Update optimal_detuning_off to match the chosen detuning_off
                 # This minimizes the changes to the sequence when the device

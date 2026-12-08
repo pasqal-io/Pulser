@@ -292,8 +292,8 @@ class Pulse:
             ).rise_time
         )
         end_extra_time = max(
-            self.amplitude.modulation_buffers(channel, eom=in_eom_mode)[1],
-            self.detuning.modulation_buffers(channel, eom=in_eom_mode)[1],
+            self.amplitude._modulation_buffers(channel, eom=in_eom_mode)[1],
+            self.detuning._modulation_buffers(channel, eom=in_eom_mode)[1],
         )
         return aligned_start_extra_time + end_extra_time
 

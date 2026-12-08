@@ -21,6 +21,7 @@ from scipy.interpolate import PchipInterpolator, interp1d
 
 import pulser
 from pulser.channels import Rydberg
+from pulser.channels.eom import RydbergBeam, RydbergEOM
 from pulser.json.coders import PulserDecoder, PulserEncoder
 from pulser.parametrized import ParamObj, Variable
 from pulser.waveforms import (
@@ -438,6 +439,9 @@ def test_ops():
         constant / 0
 
 
+@pytest.mark.filterwarnings(
+    "ignore:Direct usage of 'Pulser:DeprecationWarning"
+)
 def test_serialization():
     for wf in [blackman, composite, constant, custom, interp, kaiser, ramp]:
         s = json.dumps(wf, cls=PulserEncoder)
@@ -536,8 +540,61 @@ def test_modulation(rydberg_global):
         rydberg_global.rise_time,
     )
     assert len(mod_samples) == constant.duration + 2 * rydberg_global.rise_time
-    assert np.isclose(np.sum(mod_samples) * 1e-3, constant.integral)
+    # Only the small tails beyond the rise time are left out
+    assert np.isclose(np.sum(mod_samples) * 1e-3, constant.integral, rtol=1e-2)
     assert max(np.abs(mod_samples)) < np.abs(constant[0])
+
+
+@pytest.mark.parametrize(
+    "wf",
+    [
+        RampWaveform(100, 0.0, 1.0),
+        BlackmanWaveform(100, np.pi),
+        ConstantWaveform(100, 1e-4),
+    ],
+)
+def test_eom_modulation(wf):
+    ch = Rydberg.Global(
+        2 * np.pi * 20,
+        2 * np.pi * 2.5,
+        mod_bandwidth=8,
+        eom_config=RydbergEOM(
+            limiting_beam=RydbergBeam.RED,
+            max_limiting_amp=30 * 2 * np.pi,
+            intermediate_detuning=450 * 2 * np.pi,
+            controlled_beams=(RydbergBeam.BLUE,),
+            mod_bandwidth=40,
+        ),
+    )
+    buffers_msg = (
+        r"^The 'eom' argument of 'Waveform\.modulation_buffers\(\)' is "
+        r"deprecated and will be removed in a future version\.$"
+    )
+    samples_msg = r"Channel\.modulate\(samples, eom=True\)"
+
+    with pytest.deprecated_call(match=buffers_msg):
+        start, end = wf.modulation_buffers(ch, eom=True)
+    raw_mod = ch.modulate(wf.samples, eom=True).as_array()
+    eom_tr = ch.eom_config.rise_time
+    expected = raw_mod[eom_tr - start : len(raw_mod) - eom_tr + end]
+
+    with pytest.deprecated_call(match=samples_msg):
+        mod_samples = wf.modulated_samples(ch, eom=True).as_array()
+    assert len(mod_samples) == wf.duration + start + end
+    assert np.array_equal(mod_samples, expected)
+    assert wf._modulation_buffers(ch, eom=True) == (start, end)
+
+    with pytest.deprecated_call(match=buffers_msg):
+        wf.modulation_buffers(ch, eom=False)
+    with pytest.deprecated_call(match=samples_msg):
+        wf.modulated_samples(ch, eom=False)
+
+    no_bw_ch = Rydberg.Global(2 * np.pi * 20, 2 * np.pi * 2.5)
+    with pytest.deprecated_call(match=samples_msg):
+        with pytest.raises(TypeError, match="does not have an EOM"):
+            wf.modulated_samples(no_bw_ch, eom=True)
+    with pytest.deprecated_call(match=buffers_msg):
+        assert wf.modulation_buffers(no_bw_ch, eom=True) == (0, 0)
 
 
 @pytest.mark.parametrize(

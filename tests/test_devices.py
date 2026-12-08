@@ -757,6 +757,23 @@ def test_layout_filling_min_traps():
     device.validate_layout_filling(register)
 
 
+def test_layout_filling_exact_fraction():
+    # 90 * 0.7 and 100 * 0.55 are not exact in floating point
+    layout = SquareLatticeLayout(10, 9, 5)
+    device = replace(MockDevice, max_layout_filling=0.7)
+    device.validate_layout_filling(layout.define_register(*range(63)))
+    with pytest.raises(MaxQubitNumberError):
+        device.validate_layout_filling(layout.define_register(*range(64)))
+
+    layout = SquareLatticeLayout(10, 10, 5)
+    device = replace(
+        MockDevice, min_layout_filling=0.55, max_layout_filling=0.6
+    )
+    device.validate_layout_filling(layout.define_register(*range(55)))
+    with pytest.raises(MinQubitNumberError):
+        device.validate_layout_filling(layout.define_register(*range(54)))
+
+
 def test_layout_filling_fail():
     register = Register.square(5, prefix="q")
     with pytest.raises(
@@ -967,3 +984,14 @@ def test_noise_model_and_default_noise_model_mutually_exclusive():
         match="Cannot specify both 'noise_model' and 'default_noise_model'",
     ):
         replace(MockDevice, noise_model=nm, default_noise_model=nm)
+
+
+def test_validate_register_radial_float_tolerance():
+    # Atoms placed exactly on the maximal radial distance must pass
+    r = AnalogDevice.max_radial_distance
+    angle = 0.047147463535614706  # Has norm > r without tolerance
+    reg = Register(
+        {"q0": [r * np.cos(angle), r * np.sin(angle)], "q1": [0, 0]}
+    )
+    assert np.linalg.norm(reg.qubits["q0"].as_array()) > r
+    AnalogDevice.validate_register(reg)
