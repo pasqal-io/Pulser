@@ -109,6 +109,15 @@ class QutipState(State[complex, float]):
             overlap = np.abs(overlap) ** 2
         return float(overlap.real)
 
+    def _basis_state_probabilities(self) -> np.ndarray:
+        """The unnormalized probability of each basis state, by index."""
+        probs: np.ndarray
+        if not self._state.isket:
+            probs = np.abs(self._state.diag()).real
+        else:
+            probs = (np.abs(self._state.full()) ** 2).flatten().real
+        return probs
+
     def probabilities(self, *, cutoff: float = 1e-12) -> dict[str, float]:
         """Extracts the probabilties of measuring each basis state combination.
 
@@ -122,10 +131,7 @@ class QutipState(State[complex, float]):
             A mapping between basis state combinations and their respective
             probabilities.
         """
-        if not self._state.isket:
-            probs = np.abs(self._state.diag()).real
-        else:
-            probs = (np.abs(self._state.full()) ** 2).flatten().real
+        probs = self._basis_state_probabilities()
         non_zero = np.argwhere(probs > cutoff).flatten()
         # Renormalize to make the non-zero probablilites sum to 1.
         probs = probs[non_zero]
@@ -187,31 +193,27 @@ class QutipState(State[complex, float]):
         Returns:
             The measured bitstrings, by count.
         """
-        bitstring_probs = self.bitstring_probabilities(one_state=one_state)
-        bitstrings = np.array(list(bitstring_probs))
-        probs = np.array(list(map(float, bitstring_probs.values())))
-        indices = multinomial(num_shots, probs)
-        if p_false_pos == 0.0 and p_false_neg == 0.0:
-            return Counter(bitstrings[indices].tolist())
+        one_state = one_state or self.infer_one_state()
+        probs = self._basis_state_probabilities()
+        # Sample basis state indices directly, so that only the sampled
+        # states (instead of the full Hilbert space) are turned into strings
+        indices = multinomial(num_shots, probs / np.sum(probs))
+        # Digits of each index in base `qudit_dim`, one column per qudit
+        powers = self.qudit_dim ** np.arange(self.n_qudits - 1, -1, -1)
+        digits = (indices[:, None] // powers) % self.qudit_dim
+        bits = (np.array(self.eigenstates) == one_state)[digits]
+        if p_false_pos > 0.0 or p_false_neg > 0.0:
+            # Flip probability: p_false_neg if 1 is measured, else p_false_pos
+            flip_probs = np.where(bits, p_false_neg, p_false_pos)
+            bits = bits ^ (np.random.uniform(size=bits.shape) < flip_probs)
 
-        # Convert bitstrings to a 2D array
-        bitstr_arr = np.array(
-            [list(bs) for bs in bitstrings[indices]], dtype=int
-        )
-        # If 1 is measured, flip_prob=p_false_neg else flip_prob=p_false_pos
-        flip_probs = np.where(bitstr_arr == 1, p_false_neg, p_false_pos)
-        # Generate random matrix of same shape
-        random_matrix = np.random.uniform(size=flip_probs.shape)
-        # Compare random matrix with flip probabilities to get the flips
-        flips = random_matrix < flip_probs
-        # Apply the flips with an XOR between original array and flips
-        new_bitstrings = bitstr_arr ^ flips
-
-        # Count all the new_bitstrings
-        # Not converting to str right away because tuple indexing is faster
-        new_counts: Counter = Counter(map(tuple, new_bitstrings))
+        # Count the bitstrings as integers, which is faster than as rows
+        codes = bits @ (1 << np.arange(self.n_qudits - 1, -1, -1))
         return Counter(
-            {"".join(map(str, k)): v for k, v in new_counts.items()}
+            {
+                format(int(code), f"0{self.n_qudits}b"): int(count)
+                for code, count in zip(*np.unique(codes, return_counts=True))
+            }
         )
 
     @classmethod

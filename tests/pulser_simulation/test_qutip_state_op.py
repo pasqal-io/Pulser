@@ -233,6 +233,13 @@ class TestQutipState:
         assert dm_g.sample(num_shots=shots, p_false_neg=0.1) == {"0": shots}
         assert dm_g.sample(num_shots=shots, p_false_pos=0.1)["1"] > 0
 
+    def test_sample_qutrits(self):
+        state = QutipState.from_state_amplitudes(
+            eigenstates=("r", "g", "x"), amplitudes={"rxg": 1.0}
+        )
+        assert state.sample(num_shots=10) == {"100": 10}
+        assert state.sample(num_shots=10, one_state="x") == {"010": 10}
+
     def test_sample_low_probabilities(self):
         r, g = qutip.basis(2, 0), qutip.basis(2, 1)
         # All 1024 basis states have a probability below 1e-3
