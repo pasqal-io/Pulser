@@ -722,12 +722,14 @@ class Sequence(Generic[DeviceType]):
                 f"channels are {still_available}."
             )
 
+        # If undefined, the mode is set by the DMM's basis
+        # Configures the DMM implementing an SLM mask if configured before
         if dmm_ch.basis == "XY":
             if not self._in_xy:
                 self.set_magnetic_field()
                 self._in_xy = True
         else:
-            # Configures the DMM implementing an SLM mask if configured before
+
             self._in_ising = True
 
         if self.is_parametrized():
