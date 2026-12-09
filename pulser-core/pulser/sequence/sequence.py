@@ -729,7 +729,6 @@ class Sequence(Generic[DeviceType]):
                 self.set_magnetic_field()
                 self._in_xy = True
         else:
-
             self._in_ising = True
 
         if self.is_parametrized():
