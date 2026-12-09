@@ -452,8 +452,9 @@ class TestDMM:
         with pytest.raises(
             ValueError,
             match=re.escape(
-                "The detuning in a DMM must not be positive; it is positive"
-                f" at 0-99 ns in detuning {pos_det_pulse.detuning!r}."
+                "The detuning in a DMM addressing the ground-rydberg basis"
+                " must not be positive; it is positive at 0-99 ns in"
+                f" detuning {pos_det_pulse.detuning!r}."
             ),
         ):
             physical_dmm.validate_pulse(pos_det_pulse)
@@ -569,7 +570,7 @@ class TestDMM:
             ValueError,
             match=re.escape(
                 "'min_avg_abs_detuning' (got 10.1) must be lower than or equal"
-                " to top_detuning=10."
+                " to 10."
             ),
         ):
             DMM(min_avg_abs_detuning=10.1, top_detuning=10, basis="XY")
@@ -612,8 +613,9 @@ class TestDMM:
         with pytest.raises(
             ValueError,
             match=re.escape(
-                "The detuning in a DMM must not be negative; it is negative"
-                f" at 0-99 ns in detuning {neg_det_pulse.detuning!r}."
+                "The detuning in a DMM addressing the XY basis must not be"
+                " negative; it is negative at 0-99 ns in detuning"
+                f" {neg_det_pulse.detuning!r}."
             ),
         ):
             xy_dmm.validate_pulse(neg_det_pulse)

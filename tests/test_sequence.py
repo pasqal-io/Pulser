@@ -282,7 +282,9 @@ def test_dmm_declaration_xy(reg, det_map):
     seq.add_dmm_detuning(ConstantWaveform(100, 1), "dmm_1")
     assert seq.get_duration() == 100
     with pytest.raises(
-        ValueError, match="The detuning in a DMM must not be negative"
+        ValueError,
+        match="The detuning in a DMM addressing the XY basis must not be"
+        " negative",
     ):
         seq.add_dmm_detuning(ConstantWaveform(100, -1), "dmm_1")
 
@@ -2391,8 +2393,9 @@ def test_estimate_added_delay_dmm():
     with pytest.raises(
         ValueError,
         match=re.escape(
-            "The detuning in a DMM must not be positive; it is positive"
-            " at 0-99 ns in detuning ConstantWaveform(100 ns, 1)."
+            "The detuning in a DMM addressing the ground-rydberg basis"
+            " must not be positive; it is positive at 0-99 ns in detuning"
+            " ConstantWaveform(100 ns, 1)."
         ),
     ):
         seq.estimate_added_delay(Pulse.ConstantPulse(100, 0, 1, 0), "dmm_0")
