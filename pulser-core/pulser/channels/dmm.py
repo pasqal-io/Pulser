@@ -257,10 +257,10 @@ class DMM(Channel):
         wrong_sign = sign * detuning < -pm.VALIDATION_TOLERANCE
         if np.any(wrong_sign):
             raise ValueError(
-                f"The detuning in a DMM must not be {banned}; it is "
+                f"The detuning in a DMM addressing the {self.basis} basis must not be {banned}; it is "
                 f"{banned} at "
                 f"{_format_violation_times(wrong_sign)} in detuning "
-                f"{pulse.detuning!r}."
+f"{pulse.detuning!r}."
             )
         # Check that the detuning on each atom is within the local limit
         extreme_detuning = np.max(detuning) if sign > 0 else np.min(detuning)
