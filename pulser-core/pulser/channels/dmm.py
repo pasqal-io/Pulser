@@ -194,7 +194,7 @@ class DMM(Channel):
             top_detuning = self.top_detuning
             raise ValueError(
                 f"'min_avg_abs_detuning' (got {self.min_avg_abs_detuning}) "
-                f"must be lower than or equal to {top_detuning}."
+                f"must be lower than or equal to {top_detuning=}."
             )
 
     @property

@@ -570,7 +570,7 @@ class TestDMM:
             ValueError,
             match=re.escape(
                 "'min_avg_abs_detuning' (got 10.1) must be lower than or equal"
-                " to 10."
+                " to top_detuning=10."
             ),
         ):
             DMM(min_avg_abs_detuning=10.1, top_detuning=10, basis="XY")
