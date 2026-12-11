@@ -803,3 +803,42 @@ def test_run_from_sequence_samples_validates_options():
     assert (
         p > 0.5
     )  # it should be close to 1 but random, the bug this tests would give 0
+
+
+def test_qutip_config_extended_duration_fixes_modulation_window():
+    reg = pulser.Register({"q0": (0.0, 0.0)})
+    seq_low = pulser.Sequence(reg, AnalogDevice)
+    seq_low.declare_channel("ch", "rydberg_global")
+    seq_low.add(pulser.Pulse.ConstantPulse(200, 0.05, 0.0, 0.0), "ch")
+
+    seq_high = pulser.Sequence(reg, AnalogDevice)
+    seq_high.declare_channel("ch", "rydberg_global")
+    seq_high.add(pulser.Pulse.ConstantPulse(200, 10.0, 0.0, 0.0), "ch")
+
+    # Auto fall-time window varies with pulse amplitude when unpinned.
+    assert seq_low.get_duration(include_fall_time=True) < (
+        seq_high.get_duration(include_fall_time=True)
+    )
+
+    fixed_duration = 500
+    config = QutipConfig(
+        with_modulation=True,
+        extended_duration=fixed_duration,
+        observables=[StateResult(evaluation_times=[1.0])],
+    )
+    backend_low = QutipBackendV2(seq_low, config=config)
+    backend_high = QutipBackendV2(seq_high, config=config)
+    assert backend_low._sim_obj.total_duration_ns == fixed_duration
+    assert backend_high._sim_obj.total_duration_ns == fixed_duration
+    assert len(backend_low.run().state) == 1
+    assert len(backend_high.run().state) == 1
+
+    short_config = QutipConfig(
+        with_modulation=True,
+        extended_duration=100,
+        observables=[StateResult(evaluation_times=[1.0])],
+    )
+    with pytest.raises(
+        ValueError, match="Can't extend samples to a lower duration"
+    ):
+        QutipBackendV2(seq_low, config=short_config)

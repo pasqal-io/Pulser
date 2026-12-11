@@ -995,6 +995,7 @@ class QutipEmulator:
         noise_model: NoiseModel | None = None,
         solver: Solver = Solver.DEFAULT,
         n_trajectories: int | None = None,
+        extended_duration: int | None = None,
     ) -> QutipEmulator:
         r"""Simulation of a pulse sequence using QuTiP.
 
@@ -1039,6 +1040,9 @@ class QutipEmulator:
                 emulation includes stochastic noise or is using a Monte Carlo
                 solver. If defined, takes precedence over the (now deprecated)
                 `noise_model.runs` or `config.runs`.
+            extended_duration: Optional total duration (in ns) to sample and
+                emulate. Defaults to ``sequence.get_duration(
+                include_fall_time=with_modulation)``.
         """
         if not isinstance(sequence, Sequence):
             raise TypeError(
@@ -1064,13 +1068,16 @@ class QutipEmulator:
                 "Simulation of sequences combining an SLM mask and output "
                 "modulation is not supported."
             )
+        effective_extended_duration = (
+            extended_duration
+            if extended_duration is not None
+            else sequence.get_duration(include_fall_time=with_modulation)
+        )
         return cls(
             sampler.sample(
                 sequence,
                 modulation=with_modulation,
-                extended_duration=sequence.get_duration(
-                    include_fall_time=with_modulation
-                ),
+                extended_duration=effective_extended_duration,
             ),
             sequence.register,
             sequence.device,
