@@ -100,10 +100,11 @@ def store(func: F) -> F:
 
 
 def resolve_default_dmm_id(func: F) -> F:
-    """Picks the first available DMM if no ``dmm_id`` is given.
+    """Picks a default DMM if no ``dmm_id`` is given.
 
-    Must be applied before ``store``, so that the stored call holds the
-    DMM ID it used when it is replayed.
+    The default is the first available DMM addressing the basis of the
+    current mode. Must be applied before ``store``, so that the stored
+    call holds the DMM ID it used when it is replayed.
     """
 
     @wraps(func)
@@ -112,7 +113,11 @@ def resolve_default_dmm_id(func: F) -> F:
     ) -> None:
         if dmm_id is None:
             for ch_id, ch_obj in self.available_channels.items():
-                if isinstance(ch_obj, DMM):
+                if isinstance(ch_obj, DMM) and (
+                    ch_obj.basis == "XY"
+                    if self._in_xy
+                    else ch_obj.basis != "XY"
+                ):
                     dmm_id = ch_id
                     break
             else:

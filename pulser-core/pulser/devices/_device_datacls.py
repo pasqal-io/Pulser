@@ -806,22 +806,23 @@ class BaseDevice(ABC):
                         f"{float(ch.max_abs_detuning):.4g} rad/µs"
                     )
 
-                bottom_detuning = "None"
-                if isinstance(ch, DMM) and ch.bottom_detuning is not None:
-                    bottom_detuning = f"{float(ch.bottom_detuning):.4g} rad/µs"
+                # A DMM's detuning limits are a bottom or a top, by basis
+                limit_side = "Top" if ch.basis == "XY" else "Bottom"
+                detuning_limit = total_detuning_limit = "None"
+                if isinstance(ch, DMM):
+                    local_limit, total_limit = (
+                        getattr(ch, limit) for limit in ch._detuning_limits
+                    )
+                    if local_limit is not None:
+                        detuning_limit = f"{float(local_limit):.4g} rad/µs"
+                    if total_limit is not None:
+                        total_detuning_limit = (
+                            f"{float(total_limit):.4g} rad/µs"
+                        )
 
                 min_avg_amp = "None"
                 if not isinstance(ch, DMM) and ch.min_avg_amp is not None:
                     min_avg_amp = f"{float(ch.min_avg_amp):.4g} rad/µs"
-
-                total_bottom_detuning = "None"
-                if (
-                    isinstance(ch, DMM)
-                    and ch.total_bottom_detuning is not None
-                ):
-                    total_bottom_detuning = (
-                        f"{float(ch.total_bottom_detuning):.4g} rad/µs"
-                    )
 
                 min_avg_abs_detuning = "None"
                 if isinstance(ch, DMM) and ch.min_avg_abs_detuning is not None:
@@ -853,10 +854,10 @@ class BaseDevice(ABC):
                         if not isinstance(ch, DMM)
                         else (
                             "\t"
-                            rf"- Bottom :math:`\Delta`: {bottom_detuning}"
+                            rf"- {limit_side} :math:`\Delta`: {detuning_limit}"
                             "\n\t"
-                            r"- Total bottom :math:`\Delta`: "
-                            f"{total_bottom_detuning}"
+                            rf"- Total {limit_side.lower()} :math:`\Delta`: "
+                            f"{total_detuning_limit}"
                             "\n\t"
                             r"- Minimum average :math:`|\Delta|`: "
                             f"{min_avg_abs_detuning}"
