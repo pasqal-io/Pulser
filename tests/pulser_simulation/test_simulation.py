@@ -1075,6 +1075,49 @@ def test_noise_with_zero_epsilons(seq, matrices):
         )
 
 
+def test_no_lindblad_noise_on_bad_atoms():
+    np.random.seed(123)
+    reg = Register.from_coordinates([(0, 0), (20, 0)], prefix="q")
+    seq = Sequence(reg, MockDevice)
+    seq.declare_channel("ch0", "rydberg_global")
+    # No drive: only the depolarizing noise can excite the atoms
+    seq.add(Pulse.ConstantPulse(2000, 0.0, 0.0, 0.0), "ch0")
+
+    sim = QutipEmulator.from_sequence(
+        seq,
+        noise_model=NoiseModel(
+            state_prep_error=0.5,
+            depolarizing_rate=5.0,
+        ),
+        n_trajectories=10,
+    )
+    trajs = sim._hamiltonian_data.noise_trajectories
+    assert any(any(t.bad_atoms.values()) for t, _ in trajs)
+    for ham, _ in sim._hamiltonians:
+        n_good = sum(not b for b in ham.noise_trajectory.bad_atoms.values())
+        # 3 collapse operators (X, Y, Z) per good atom only
+        assert len(ham._collapse_ops) == 3 * n_good
+
+    # When all atoms are bad, they stay in the ground state
+    sim = QutipEmulator.from_sequence(
+        seq,
+        noise_model=NoiseModel(
+            state_prep_error=0.999,
+            depolarizing_rate=5.0,
+            p_false_pos=0.0,
+            p_false_neg=0.0,
+        ),
+        n_trajectories=50,
+    )
+    assert all(
+        all(t.bad_atoms.values())
+        for t, _ in sim._hamiltonian_data.noise_trajectories
+    )
+    with pytest.warns(DeprecationWarning, match="QutipEmulator is deprecated"):
+        res = sim.run()
+    assert set(res.results[-1]) == {"00"}
+
+
 @pytest.mark.parametrize(
     "noise, result, n_collapse_ops",
     [
@@ -1657,11 +1700,11 @@ def test_run_xy():
 
 res_deph_mcarlo = {"0000": 830, "0001": 21, "0010": 3, "0100": 80, "1000": 66}
 res_eff_mcarlo = {
-    "0000": 866,
-    "0001": 33,
-    "0010": 10,
+    "0000": 923,
+    "0001": 22,
+    "0010": 5,
     "0100": 25,
-    "1000": 66,
+    "1000": 25,
 }
 res_leak_mcarlo = res_eff_mcarlo
 res_depol_mcarlo = res_deph_mcarlo
@@ -1686,13 +1729,11 @@ res_deph_meq = res_deph_mcarlo
 res_eff_meq = {"0000": 851, "0001": 23, "0010": 8, "0100": 57, "1000": 61}
 res_leak_meq = res_eff_meq
 res_depol_meq = {
-    "0000": 791,
-    "0001": 39,
-    "0010": 10,
-    "0100": 81,
-    "0110": 2,
-    "1000": 67,
-    "1010": 10,
+    "0000": 810,
+    "0001": 30,
+    "0010": 5,
+    "0100": 82,
+    "1000": 73,
 }
 res_deph_atom1_meq = {
     "0000": 804,
@@ -1792,10 +1833,8 @@ def test_noisy_xy(
         "atom2": True,
         "atom3": False,
     }
-    assert (
-        len(sim._current_hamiltonian._collapse_ops) // len(simple_reg.qubits)
-        == n_collapse_ops
-    )
+    # Collapse operators only act on the 2 good atoms
+    assert len(sim._current_hamiltonian._collapse_ops) == 2 * n_collapse_ops
     with pytest.warns(
         DeprecationWarning,
         match="QutipEmulator is deprecated as of pulser 1.9",
