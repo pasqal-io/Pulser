@@ -268,6 +268,153 @@ def test_hexagon():
     assert np.all(np.isclose(atoms[15], [0.0, -2.0 * crest_y]))
 
 
+@pytest.mark.parametrize(
+    "lattice",
+    [
+        Register.honeycomb_lattice,
+        Register.kagome_lattice,
+        Register.ruby_lattice,
+    ],
+)
+def test_hexagon_based_lattices(lattice):
+    # Check rows
+    with pytest.raises(
+        ValueError,
+        match=re.escape(
+            "The number of rows (`rows` = 0) must be greater than or equal "
+            "to 1."
+        ),
+    ):
+        lattice(0, 2)
+
+    # Check columns
+    with pytest.raises(
+        ValueError,
+        match=re.escape(
+            "The number of columns (`columns` = 0) must be greater than or "
+            "equal to 1."
+        ),
+    ):
+        lattice(2, 0)
+
+    # Check spacing
+    with pytest.raises(
+        ValueError,
+        match=re.escape(
+            "Spacing between atoms (`spacing` = 0.0) must be greater than 0."
+        ),
+    ):
+        lattice(2, 2, spacing=0.0)
+
+    # Check prefix
+    reg = lattice(1, 1, prefix="atom")
+    assert reg.qubit_ids == tuple(f"atom{i}" for i in range(len(reg.qubits)))
+
+
+def _distances(coords, other_coords):
+    return np.linalg.norm(coords[:, np.newaxis] - other_coords, axis=-1)
+
+
+def _link_centers(coords, distance):
+    """Finds the middle of each pair of atoms at the given distance."""
+    links = np.triu(np.isclose(_distances(coords, coords), distance))
+    return coords[np.argwhere(links)].mean(axis=1)
+
+
+def test_honeycomb_lattice():
+    # Check two hexagons that share a side
+    reg = Register.honeycomb_lattice(1, 2, spacing=2.0, prefix="q")
+    x = np.sqrt(3)
+    expected_coords = [
+        (-x, -2),
+        (x, -2),
+        (-2 * x, -1),
+        (0, -1),
+        (2 * x, -1),
+        (-2 * x, 1),
+        (0, 1),
+        (2 * x, 1),
+        (-x, 2),
+        (x, 2),
+    ]
+    np.testing.assert_allclose(reg._coords, expected_coords, atol=1e-12)
+
+    # Check 3 rows of 4 hexagons
+    reg = Register.honeycomb_lattice(3, 4, spacing=5.0, prefix="q")
+    coords = np.array(reg._coords)
+    assert len(coords) == 38
+    distances = _distances(coords, coords)
+    assert np.isclose(np.min(distances[distances > 0]), 5.0)
+    n_neighbours = np.sum(np.isclose(distances, 5.0), axis=1)
+    assert set(n_neighbours) == {2, 3}
+    # Euler's formula gives the number of hexagons
+    n_links = np.sum(n_neighbours) // 2
+    assert n_links - len(coords) + 1 == 12
+
+
+def test_kagome_lattice():
+    # Check two hexagons that share a corner
+    reg = Register.kagome_lattice(1, 2, spacing=2.0, prefix="q")
+    y = np.sqrt(3)
+    expected_coords = [
+        (-3, -y),
+        (-1, -y),
+        (1, -y),
+        (3, -y),
+        (-4, 0),
+        (0, 0),
+        (4, 0),
+        (-3, y),
+        (-1, y),
+        (1, y),
+        (3, y),
+    ]
+    np.testing.assert_allclose(reg._coords, expected_coords, atol=1e-12)
+
+    # There is an atom on each link of a honeycomb lattice
+    honeycomb = Register.honeycomb_lattice(2, 3, spacing=2.0, prefix="q")
+    links = _link_centers(np.array(honeycomb._coords), 2.0)
+    reg = Register.kagome_lattice(2, 3, spacing=np.sqrt(3), prefix="q")
+    coords = np.array(reg._coords)
+    assert len(coords) == len(links) == 27
+    assert np.allclose(np.min(_distances(links, coords), axis=1), 0.0)
+
+
+def test_ruby_lattice():
+    # Check aspect ratio
+    with pytest.raises(
+        ValueError,
+        match=re.escape(
+            "The aspect ratio (`aspect_ratio` = 0.5) must be greater than or "
+            "equal to 1."
+        ),
+    ):
+        Register.ruby_lattice(2, 2, aspect_ratio=0.5)
+
+    # By default, there is an atom on each link of a kagome lattice
+    kagome = Register.kagome_lattice(2, 3, spacing=10.0, prefix="q")
+    links = _link_centers(np.array(kagome._coords), 10.0)
+    reg = Register.ruby_lattice(2, 3, spacing=5.0, prefix="q")
+    coords = np.array(reg._coords)
+    assert np.allclose(np.min(_distances(links, coords), axis=1), 0.0)
+
+    # There is a triangle on each of the 22 points of a honeycomb lattice and
+    # a rectangle on each of its 27 links
+    reg = Register.ruby_lattice(2, 3, spacing=5.0, aspect_ratio=3, prefix="q")
+    coords = np.array(reg._coords)
+    assert len(coords) == 3 * 22
+    distances = _distances(coords, coords)
+    assert np.isclose(np.min(distances[distances > 0]), 5.0)
+    assert len(_link_centers(coords, 5.0)) == 3 * 22
+    assert len(_link_centers(coords, 15.0)) == 2 * 27
+    assert len(_link_centers(coords, 5.0 * np.sqrt(10))) == 2 * 27
+
+    # The rectangles can be squares
+    reg = Register.ruby_lattice(2, 3, spacing=5.0, aspect_ratio=1, prefix="q")
+    coords = np.array(reg._coords)
+    assert len(_link_centers(coords, 5.0)) == 3 * 22 + 2 * 27
+
+
 def test_max_connectivity():
     device = DigitalAnalogDevice
     max_atom_num = device.max_atom_num
@@ -674,6 +821,9 @@ def test_custom_register_torch(register_type, coords, patch_plt_show):
             {"rows": 3, "atoms_per_row": 5},
         ),
         (Register.hexagon, "spacing", {"layers": 5}),
+        (Register.honeycomb_lattice, "spacing", {"rows": 2, "columns": 3}),
+        (Register.kagome_lattice, "spacing", {"rows": 2, "columns": 3}),
+        (Register.ruby_lattice, "spacing", {"rows": 2, "columns": 3}),
         (
             Register.max_connectivity,
             "spacing",
