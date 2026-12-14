@@ -121,6 +121,8 @@ class Hamiltonian:
             self._collapse_ops += [
                 self._build_operator([(operator, [qid])], self.op_matrix)
                 for qid in self._register.qubit_ids
+                # Bad atoms don't take part in the dynamics
+                if not self.noise_trajectory.bad_atoms[qid]
             ]
 
     def _set_config(self) -> None:
