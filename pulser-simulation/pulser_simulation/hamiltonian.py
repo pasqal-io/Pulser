@@ -247,9 +247,13 @@ class Hamiltonian:
     ) -> tuple[dict[States, qutip.Qobj], dict[str, qutip.Qobj]]:
         """Determine basis and projector operators."""
         dim = len(eigenbasis)
-        with qutip.CoreOptions(default_dtype="CSR"):
-            basis = {b: qutip.basis(dim, i) for i, b in enumerate(eigenbasis)}
-            op_matrix = {"I": qutip.qeye(dim)}
+        # Passing the dtype is much faster than using qutip.CoreOptions,
+        # which rebuilds qutip's dispatch tables (since qutip 5.2)
+        basis = {
+            b: qutip.basis(dim, i, dtype="CSR")
+            for i, b in enumerate(eigenbasis)
+        }
+        op_matrix = {"I": qutip.qeye(dim, dtype="CSR")}
         for proj0 in eigenbasis:
             for proj1 in eigenbasis:
                 proj_name = "sigma_" + proj0 + proj1
