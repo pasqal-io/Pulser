@@ -14,7 +14,41 @@
 from __future__ import annotations
 
 import numpy as np
-from scipy.spatial.distance import cdist
+from scipy.spatial import Delaunay, cKDTree
+
+import pulser.math as pm
+
+# Penalty per µm of distance from the origin, relative to atom distances
+_CENTER_WEIGHT = 0.1
+# Penalty (in units of min_trap_dist) for each reservoir trap already
+# placed next to the same atom, to spread traps across all atoms
+_BALANCE_WEIGHT = 0.5
+
+
+def _candidates_between_atoms(
+    atom_coords: np.ndarray, min_trap_dist: float
+) -> np.ndarray:
+    """Midpoints of nearby atom pairs and centroids of atom triangles.
+
+    These are the points furthest from the surrounding atoms, i.e. the
+    best spots for traps placed in between atoms. A regular mesh often
+    misses them because the space available there is very small.
+    """
+    # Pairs further apart than 4 * min_trap_dist are skipped: there would
+    # be O(n_atoms**2) of them, and the triangle centroids below already
+    # cover the wide gaps they span
+    close_pairs = cKDTree(atom_coords).query_pairs(
+        r=4 * min_trap_dist, output_type="ndarray"
+    )
+    candidates = [atom_coords[close_pairs].mean(axis=1)]
+    try:
+        # Delaunay triangles have atoms as corners and contain no other
+        # atom, so their centroids lie in the gaps between neighbours
+        triangles = Delaunay(atom_coords).simplices
+        candidates.append(atom_coords[triangles].mean(axis=1))
+    except (RuntimeError, ValueError):
+        pass  # Fewer than 3 atoms, or all atoms are collinear
+    return np.concatenate(candidates)
 
 
 def generate_trap_coordinates(
@@ -29,13 +63,21 @@ def generate_trap_coordinates(
 ) -> list[np.ndarray]:
     """Generates trap coordinates for a collection of atom coordinates.
 
-    Generates a mesh of resolution `mesh_resolution` covering a disk of radius
-    `max_radial_dist`. Deletes all the points of the mesh that are below a
-    radius `min_trap_dist` of any atoms or traps and iteratively selects from
-    the remaining points the necessary number of traps such that the ratio
-    number of atoms to number of traps is at most max_layout_filling and as
+    The candidate trap positions are a mesh of resolution `mesh_resolution`
+    covering a disk of radius `max_radial_dist`, plus the midpoints and
+    triangle centroids of the atoms (so that traps can be placed in between
+    atoms). Candidates closer than `min_trap_dist` to any atom or trap are
+    discarded and traps are iteratively selected from the remaining ones
+    until the ratio of atoms to traps is at most max_layout_filling and as
     close as possible to optimal_layout_filling, while being above min_traps
     and below max_traps.
+
+    Each trap is the candidate with the lowest score, a weighted sum of:
+        - the mean distance to its nearest atoms (favoring traps in between
+          atoms),
+        - the number of traps already placed next to the same atom (spreading
+          traps across all atoms),
+        - the distance to the origin.
 
     Args:
         atom_coords: The coordinates where atoms will be placed.
@@ -53,50 +95,74 @@ def generate_trap_coordinates(
     assert optimal_layout_filling <= max_layout_filling
     assert max_traps is None or min_traps <= max_traps
 
-    # Generate all coordinates where a trap can be placed
-    lx = 2 * max_radial_dist
-    side = np.linspace(0, lx, num=int(lx / mesh_resolution)) - max_radial_dist
-    x, y = np.meshgrid(side, side)
-    in_circle = x**2 + y**2 <= max_radial_dist**2
-    coords = np.c_[x[in_circle].ravel(), y[in_circle].ravel()]
+    # Candidate trap positions: a square mesh (cropped to the disk below)
+    # plus the spots in between atoms that the mesh can miss
+    side = np.linspace(
+        -max_radial_dist,
+        max_radial_dist,
+        num=int(2 * max_radial_dist / mesh_resolution),
+    )
+    mesh_x, mesh_y = np.meshgrid(side, side)
+    candidates = np.concatenate(
+        [
+            np.c_[mesh_x.ravel(), mesh_y.ravel()],
+            _candidates_between_atoms(atom_coords, min_trap_dist),
+        ]
+    )
+    dist_to_origin = np.linalg.norm(candidates, axis=1)
+    in_disk = dist_to_origin <= max_radial_dist + pm.VALIDATION_TOLERANCE
+    candidates, dist_to_origin = candidates[in_disk], dist_to_origin[in_disk]
 
-    # Get the atoms in the register (the "seeds")
-    seeds: list[np.ndarray] = list(atom_coords)
-    n_seeds = len(seeds)
-
-    # Record indices and distances between coords and seeds
-    c_indx = np.arange(len(coords))
-    all_dists = cdist(coords, seeds)
+    n_atoms = len(atom_coords)
 
     # Accounts for the case when the needed number is less than min_traps
     min_traps = max(
-        np.ceil(n_seeds / max_layout_filling).astype(int), min_traps
+        np.ceil(n_atoms / max_layout_filling).astype(int), min_traps
     )
 
     # Use max() in case min_traps is larger than the optimal number
     target_traps = max(
-        np.round(n_seeds / optimal_layout_filling).astype(int),
+        np.round(n_atoms / optimal_layout_filling).astype(int),
         min_traps,
     )
     if max_traps:
         target_traps = min(target_traps, max_traps)
 
-    # This is the region where we can still add traps
-    region_left = np.all(all_dists > min_trap_dist, axis=1)
-    # The traps start out as being just the seeds
-    traps = seeds.copy()
-    for _ in range(target_traps - n_seeds):
-        if not np.any(region_left):
+    # Each new trap is the free candidate with the lowest score:
+    #   mean distance to its 2 nearest atoms (low in the gaps between atoms)
+    #   + _CENTER_WEIGHT * distance to the origin
+    #   + _BALANCE_WEIGHT * min_trap_dist * reservoir traps already placed
+    #     next to its nearest atom
+    # Only the last term changes as traps are placed.
+    # A KD-tree query keeps memory linear in the number of candidates, where
+    # a full (candidates x atoms) distance matrix would not.
+    n_nearest = min(2, n_atoms)
+    nearest_dists, nearest_atoms = cKDTree(atom_coords).query(
+        candidates, k=list(range(1, n_nearest + 1))
+    )
+    static_score = nearest_dists.mean(axis=1) + _CENTER_WEIGHT * dist_to_origin
+    closest_atom = nearest_atoms[:, 0]
+    reservoir_traps_per_atom = np.zeros(n_atoms)
+    penalty_per_trap = _BALANCE_WEIGHT * min_trap_dist
+
+    # A candidate is free while it is far enough from every atom and trap
+    min_dist = min_trap_dist - pm.VALIDATION_TOLERANCE
+    is_free = nearest_dists[:, 0] >= min_dist
+    traps = list(atom_coords)
+    for _ in range(target_traps - n_atoms):
+        free = np.flatnonzero(is_free)
+        if free.size == 0:
             break
-        # Select the point in the valid region that is closest to a seed
-        selected = c_indx[region_left][
-            np.argmin(np.min(all_dists[region_left][:, :n_seeds], axis=1))
-        ]
-        # Add the selected point to the traps
-        traps.append(coords[selected])
-        # Add the distances to the new trap
-        all_dists = np.append(all_dists, cdist(coords, [traps[-1]]), axis=1)
-        region_left *= all_dists[:, -1] > min_trap_dist
+        score = (
+            static_score[free]
+            + penalty_per_trap * reservoir_traps_per_atom[closest_atom[free]]
+        )
+        best = free[np.argmin(score)]
+        traps.append(candidates[best])
+        reservoir_traps_per_atom[closest_atom[best]] += 1
+        is_free &= (
+            np.linalg.norm(candidates - candidates[best], axis=1) >= min_dist
+        )
     if len(traps) < min_traps:
         raise RuntimeError(
             f"Failed to find a site for {min_traps - len(traps)} traps."

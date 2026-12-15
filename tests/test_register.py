@@ -870,6 +870,30 @@ def test_automatic_layout(optimal_filling, reg, max_atom_num):
     )
 
 
+@pytest.mark.parametrize("shift", [0.0, 0.3, 0.6])
+def test_automatic_layout_between_atoms(shift):
+    # Atoms 9 µm apart leave room for a trap (min distance of 5 µm) only in a
+    # tiny pocket around the triangle centroid, at 9/sqrt(3) ≈ 5.2 µm from
+    # each atom. It must be found wherever the register sits.
+    spacing = 9.0
+    atoms = np.array(
+        [[0, 0], [spacing, 0], [spacing / 2, spacing * np.sqrt(3) / 2]]
+    )
+    atoms += shift
+    device = dataclasses.replace(AnalogDevice, pre_calibrated_layouts=())
+    assert device.min_atom_distance == 5
+    layout = (
+        Register.from_coordinates(atoms, center=False, prefix="q")
+        .with_automatic_layout(device)
+        .layout
+    )
+    # Every point of the pocket is within 0.42 µm of the centroid
+    centroid = atoms.mean(axis=0)
+    assert np.any(
+        np.linalg.norm(layout.coords - centroid, axis=1) < 0.42
+    ), layout.coords
+
+
 def test_automatic_layout_diff():
     torch = pytest.importorskip("torch")
     with pytest.raises(
