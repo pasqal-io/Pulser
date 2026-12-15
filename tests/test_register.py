@@ -811,8 +811,42 @@ def test_automatic_layout(optimal_filling, reg, max_atom_num):
             == trap_num
         )
 
-    with pytest.raises(TypeError, match="must be an instance of 'Device'"):
+    with pytest.raises(TypeError, match="must be an instance of 'BaseDevice'"):
+        reg.with_automatic_layout(AnalogDevice.to_abstract_repr())
+
+    # A VirtualDevice works when the required parameters are defined
+    virtual_dev = dataclasses.replace(
+        MockDevice,
+        max_radial_distance=device.max_radial_distance,
+        min_atom_distance=device.min_atom_distance,
+        max_layout_filling=device.max_layout_filling,
+        optimal_layout_filling=device.optimal_layout_filling,
+    )
+    virtual_reg = reg.with_automatic_layout(virtual_dev)
+    assert virtual_reg == reg
+    assert virtual_reg.layout.number_of_traps == trap_num
+
+    # ... but not when they are missing
+    with pytest.raises(
+        ValueError,
+        match=re.escape(
+            "To generate a layout automatically, 'max_radial_distance' must"
+            " be defined and 'min_atom_distance' must be greater than 0, not"
+            " 0.0 in 'MockDevice'."
+        ),
+    ):
         reg.with_automatic_layout(MockDevice)
+    # Only 'max_radial_distance' is present
+    with pytest.raises(
+        ValueError,
+        match=re.escape(
+            "To generate a layout automatically, 'min_atom_distance' must be"
+            " greater than 0, not 0.0 in 'MockDevice'."
+        ),
+    ):
+        reg.with_automatic_layout(
+            dataclasses.replace(virtual_dev, min_atom_distance=0.0)
+        )
 
     # Minimum number of traps is too high
     with pytest.raises(RuntimeError, match="Failed to find a site"):

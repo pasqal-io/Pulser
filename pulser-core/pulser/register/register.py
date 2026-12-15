@@ -36,7 +36,6 @@ from pulser.register._reg_drawer import RegDrawer
 from pulser.register.base_register import BaseRegister, QubitId
 
 if TYPE_CHECKING:
-    from pulser.devices import Device
     from pulser.devices._device_datacls import BaseDevice
 
 
@@ -338,7 +337,7 @@ class Register(BaseRegister, RegDrawer):
 
     def with_automatic_layout(
         self,
-        device: Device,
+        device: BaseDevice,
         layout_slug: str | None = None,
     ) -> Register:
         """Replicates the register with an automatically generated layout.
@@ -346,10 +345,14 @@ class Register(BaseRegister, RegDrawer):
         The generated `RegisterLayout` can be accessed via `Register.layout`.
 
         Args:
-            device: The device constraints for the layout generation.
+            device: The device constraints for the layout generation. A
+                `VirtualDevice` is accepted if it defines
+                `max_radial_distance` and a positive `min_atom_distance`.
             layout_slug: An optional slug for the generated layout.
 
         Raises:
+            ValueError: If `device` is a `VirtualDevice` lacking the
+                parameters needed for the layout generation.
             RuntimeError: If the automatic layout generation fails to meet
                 the device constraints.
             NotImplementedError: When the register has differentiable
@@ -359,10 +362,24 @@ class Register(BaseRegister, RegDrawer):
             Register: A new register instance with identical qubit IDs and
             coordinates but also the newly generated RegisterLayout.
         """
-        if not isinstance(device, pulser.devices.Device):
+        if not isinstance(device, pulser.devices._device_datacls.BaseDevice):
             raise TypeError(
-                "'device' must be an instance of 'Device', not "
+                "'device' must be an instance of 'BaseDevice', not "
                 f"{type(device)}."
+            )
+        missing = []
+        if device.max_radial_distance is None:
+            missing.append("'max_radial_distance' must be defined")
+        if device.min_atom_distance <= 0:
+            missing.append(
+                "'min_atom_distance' must be greater than 0, not "
+                f"{device.min_atom_distance}"
+            )
+        if missing:
+            raise ValueError(
+                "To generate a layout automatically, "
+                + " and ".join(missing)
+                + f" in '{device.name}'."
             )
         if self._coords_arr.requires_grad:
             raise NotImplementedError(
@@ -390,7 +407,7 @@ class Register(BaseRegister, RegDrawer):
         trap_coords = generate_trap_coordinates(
             self.sorted_coords,
             min_trap_dist=device.min_atom_distance,
-            max_radial_dist=device.max_radial_distance,
+            max_radial_dist=cast(int, device.max_radial_distance),
             max_layout_filling=device.max_layout_filling,
             optimal_layout_filling=device.optimal_layout_filling,
             min_traps=device.min_layout_traps,
