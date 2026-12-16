@@ -33,47 +33,63 @@ def _candidates_between_atoms(
     These are the points furthest from the surrounding atoms, i.e. the
     best spots for traps placed in between atoms. A regular mesh often
     misses them because the space available there is very small.
+
+    For midpoints, we consider only pairs closer than 4 * min_trap_dist.
+    All pairs would be O(n_atoms**2), and wide gaps leave room for the mesh.
+    The triangle circumcentres capture any remaining useful candidates.
     """
-    # Pairs further apart than 4 * min_trap_dist are skipped: there would
-    # be O(n_atoms**2) of them, and the triangle circumcentres below
-    # already cover the wide gaps they span
+    # Midpoints of close pairs
     close_pairs = cKDTree(atom_coords).query_pairs(
         r=4 * min_trap_dist, output_type="ndarray"
     )
     candidates = [atom_coords[close_pairs].mean(axis=1)]
     try:
-        # Delaunay triangles have atoms as corners and contain no other
-        # atom, so they tile the gaps between neighbours
+        # Each Delaunay triangle joins three neighbouring atoms and its
+        # circumcircle contains no other atom, so its circumcentre is the
+        # centre of an empty gap between those neighbours.
         triangles = atom_coords[Delaunay(atom_coords).simplices]
     except (RuntimeError, ValueError):
         pass  # Fewer than 3 atoms, or all atoms are collinear
     else:
+        # Circumcentres of non-obtuse Delaunay triangles.
         candidates.append(_acute_circumcentres(triangles))
     return np.concatenate(candidates)
 
 
 def _acute_circumcentres(triangles: np.ndarray) -> np.ndarray:
-    """Circumcentres of the non-obtuse triangles, shape (n_triangles, 3, 2).
+    """Circumcentres of the non-obtuse triangles.
 
     The circumcentre is equidistant from the three corners, so it is the
     point of the triangle furthest from them. In an obtuse triangle it
-    lies outside, and the best spot is instead the midpoint of the longest
-    edge, which is already a candidate.
+    lies outside and is skipped; the edge midpoints cover that case.
+
+    Args:
+        triangles: The corners of each triangle, shape (n_triangles, 3, 2).
+
+    Returns:
+        The circumcentres, shape (n_non_obtuse_triangles, 2).
     """
-    # Squared length of the edge opposite each corner
-    sq_edges = np.sum(
-        (np.roll(triangles, -1, axis=1) - np.roll(triangles, 1, axis=1)) ** 2,
-        axis=2,
-    )
-    # Barycentric weights of the circumcentre: a²(b² + c² - a²), etc.
-    # They are all non-negative iff the triangle is not obtuse
-    weights = sq_edges * (sq_edges.sum(axis=1, keepdims=True) - 2 * sq_edges)
-    non_obtuse = np.all(weights >= 0, axis=1)
-    weights = weights[non_obtuse]
+    # Corners (A, B, C) shifted to (B, C, A) and (C, A, B)
+    next_corners = np.roll(triangles, -1, axis=1)
+    prev_corners = np.roll(triangles, 1, axis=1)
+    # Edge vectors opposite each corner: B - C, C - A, A - B
+    opposite_edges = next_corners - prev_corners
+    # Their squared lengths a², b², c², shape (n_triangles, 3)
+    sq_edge_lengths = np.sum(opposite_edges**2, axis=2)
+    # a² + b² + c² per triangle, shape (n_triangles, 1) to broadcast
+    sum_sq_edge_lengths = sq_edge_lengths.sum(axis=1, keepdims=True)
+    # Unnormalised barycentric weights of the circumcentre:
+    # a²(b² + c² - a²), b²(c² + a² - b²), c²(a² + b² - c²)
+    weights = sq_edge_lengths * (sum_sq_edge_lengths - 2 * sq_edge_lengths)
+    # A negative weight means an angle > 90°, i.e. circumcentre outside
+    is_non_obtuse = np.all(weights >= 0, axis=1)
+    weights = weights[is_non_obtuse]
+    corners = triangles[is_non_obtuse]
+    # Scale each triangle's weights to sum to 1
     weights /= weights.sum(axis=1, keepdims=True)
-    # Weighted sum of the corners, one triangle at a time
-    centres: np.ndarray = (weights[:, None, :] @ triangles[non_obtuse])[:, 0]
-    return centres
+    # w_A·A + w_B·B + w_C·C per triangle: (k, 1, 3) @ (k, 3, 2) -> (k, 2)
+    circumcentres: np.ndarray = (weights[:, None, :] @ corners)[:, 0]
+    return circumcentres
 
 
 def generate_trap_coordinates(
@@ -122,12 +138,12 @@ def generate_trap_coordinates(
 
     # Candidate trap positions: a square mesh (cropped to the disk below)
     # plus the spots in between atoms that the mesh can miss
-    side = np.linspace(
+    mesh_axis = np.linspace(
         -max_radial_dist,
         max_radial_dist,
         num=int(2 * max_radial_dist / mesh_resolution),
     )
-    mesh_x, mesh_y = np.meshgrid(side, side)
+    mesh_x, mesh_y = np.meshgrid(mesh_axis, mesh_axis)
     candidates = np.concatenate(
         [
             np.c_[mesh_x.ravel(), mesh_y.ravel()],
@@ -159,22 +175,27 @@ def generate_trap_coordinates(
     #   + _BALANCE_WEIGHT * min_trap_dist * reservoir traps already placed
     #     next to its nearest atom
     # Only the last term changes as traps are placed.
-    # A KD-tree query keeps memory linear in the number of candidates, where
-    # a full (candidates x atoms) distance matrix would not.
+
+    # A KD-tree query keeps memory linear in the number of candidates.
     n_nearest = min(2, n_atoms)
     nearest_dists, nearest_atoms = cKDTree(atom_coords).query(
-        candidates, k=list(range(1, n_nearest + 1))
+        candidates, k=list(range(1, n_nearest + 1))  # so result is always 2D
     )
+    # The part of the score that does not change as traps are placed
     static_score = nearest_dists.mean(axis=1) + _CENTER_WEIGHT * dist_to_origin
+    # Each candidate is assigned to its nearest atom, for the balancing term
     closest_atom = nearest_atoms[:, 0]
+    # Number of reservoir traps assigned to each atom so far
     reservoir_traps_per_atom = np.zeros(n_atoms)
     penalty_per_trap = _BALANCE_WEIGHT * min_trap_dist
 
-    # A candidate is free while it is far enough from every atom and trap
+    # A candidate is free while it is far enough from every atom and trap.
     min_dist = min_trap_dist - pm.VALIDATION_TOLERANCE
     is_free = nearest_dists[:, 0] >= min_dist
+    # The layout starts with one trap under each atom
     traps = list(atom_coords)
     for _ in range(target_traps - n_atoms):
+        # Indices of the candidates still free
         free = np.flatnonzero(is_free)
         if free.size == 0:
             break
@@ -184,7 +205,9 @@ def generate_trap_coordinates(
         )
         best = free[np.argmin(score)]
         traps.append(candidates[best])
+        # Candidates of the same atom now score worse, spreading the traps
         reservoir_traps_per_atom[closest_atom[best]] += 1
+        # Candidates too close to the new trap are no longer free
         is_free &= (
             np.linalg.norm(candidates - candidates[best], axis=1) >= min_dist
         )
