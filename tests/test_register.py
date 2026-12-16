@@ -902,6 +902,35 @@ def test_automatic_layout_between_atoms(atoms, shift):
     ), layout.coords
 
 
+@pytest.mark.parametrize(
+    "atoms",
+    [
+        [[0, 0]],
+        [[0, 0], [10, 0]],
+        # Collinear atoms: no Delaunay triangles
+        [[-10, 0], [0, 0], [10, 0]],
+    ],
+)
+def test_automatic_layout_no_triangles(atoms):
+    device = dataclasses.replace(AnalogDevice, pre_calibrated_layouts=())
+    layout = (
+        Register.from_coordinates(atoms, center=False, prefix="q")
+        .with_automatic_layout(device)
+        .layout
+    )
+    assert layout.number_of_traps >= device.min_layout_traps
+    # Atoms sit on traps and all traps respect the minimum distance
+    for atom in atoms:
+        assert np.isclose(
+            np.linalg.norm(layout.coords - atom, axis=1), 0
+        ).any()
+    dists = np.linalg.norm(
+        layout.coords[:, None] - layout.coords[None], axis=-1
+    )
+    np.fill_diagonal(dists, np.inf)
+    assert dists.min() >= device.min_atom_distance - 1e-6
+
+
 def test_automatic_layout_diff():
     torch = pytest.importorskip("torch")
     with pytest.raises(
