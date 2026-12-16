@@ -28,27 +28,52 @@ _BALANCE_WEIGHT = 0.5
 def _candidates_between_atoms(
     atom_coords: np.ndarray, min_trap_dist: float
 ) -> np.ndarray:
-    """Midpoints of nearby atom pairs and centroids of atom triangles.
+    """Midpoints of nearby atom pairs and circumcentres of atom triangles.
 
     These are the points furthest from the surrounding atoms, i.e. the
     best spots for traps placed in between atoms. A regular mesh often
     misses them because the space available there is very small.
     """
     # Pairs further apart than 4 * min_trap_dist are skipped: there would
-    # be O(n_atoms**2) of them, and the triangle centroids below already
-    # cover the wide gaps they span
+    # be O(n_atoms**2) of them, and the triangle circumcentres below
+    # already cover the wide gaps they span
     close_pairs = cKDTree(atom_coords).query_pairs(
         r=4 * min_trap_dist, output_type="ndarray"
     )
     candidates = [atom_coords[close_pairs].mean(axis=1)]
     try:
         # Delaunay triangles have atoms as corners and contain no other
-        # atom, so their centroids lie in the gaps between neighbours
-        triangles = Delaunay(atom_coords).simplices
-        candidates.append(atom_coords[triangles].mean(axis=1))
+        # atom, so they tile the gaps between neighbours
+        triangles = atom_coords[Delaunay(atom_coords).simplices]
     except (RuntimeError, ValueError):
         pass  # Fewer than 3 atoms, or all atoms are collinear
+    else:
+        candidates.append(_acute_circumcentres(triangles))
     return np.concatenate(candidates)
+
+
+def _acute_circumcentres(triangles: np.ndarray) -> np.ndarray:
+    """Circumcentres of the non-obtuse triangles, shape (n_triangles, 3, 2).
+
+    The circumcentre is equidistant from the three corners, so it is the
+    point of the triangle furthest from them. In an obtuse triangle it
+    lies outside, and the best spot is instead the midpoint of the longest
+    edge, which is already a candidate.
+    """
+    # Squared length of the edge opposite each corner
+    sq_edges = np.sum(
+        (np.roll(triangles, -1, axis=1) - np.roll(triangles, 1, axis=1)) ** 2,
+        axis=2,
+    )
+    # Barycentric weights of the circumcentre: a²(b² + c² - a²), etc.
+    # They are all non-negative iff the triangle is not obtuse
+    weights = sq_edges * (sq_edges.sum(axis=1, keepdims=True) - 2 * sq_edges)
+    non_obtuse = np.all(weights >= 0, axis=1)
+    weights = weights[non_obtuse]
+    weights /= weights.sum(axis=1, keepdims=True)
+    # Weighted sum of the corners, one triangle at a time
+    centres: np.ndarray = (weights[:, None, :] @ triangles[non_obtuse])[:, 0]
+    return centres
 
 
 def generate_trap_coordinates(
@@ -65,7 +90,7 @@ def generate_trap_coordinates(
 
     The candidate trap positions are a mesh of resolution `mesh_resolution`
     covering a disk of radius `max_radial_dist`, plus the midpoints and
-    triangle centroids of the atoms (so that traps can be placed in between
+    triangle circumcentres of the atoms (so that traps can be placed in between
     atoms). Candidates closer than `min_trap_dist` to any atom or trap are
     discarded and traps are iteratively selected from the remaining ones
     until the ratio of atoms to traps is at most max_layout_filling and as

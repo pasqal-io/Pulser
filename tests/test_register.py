@@ -871,15 +871,24 @@ def test_automatic_layout(optimal_filling, reg, max_atom_num):
 
 
 @pytest.mark.parametrize("shift", [0.0, 0.3, 0.6])
-def test_automatic_layout_between_atoms(shift):
-    # Atoms 9 µm apart leave room for a trap (min distance of 5 µm) only in a
-    # tiny pocket around the triangle centroid, at 9/sqrt(3) ≈ 5.2 µm from
-    # each atom. It must be found wherever the register sits.
-    spacing = 9.0
-    atoms = np.array(
-        [[0, 0], [spacing, 0], [spacing / 2, spacing * np.sqrt(3) / 2]]
-    )
-    atoms += shift
+@pytest.mark.parametrize(
+    "atoms",
+    [
+        # Equilateral, 9 µm sides: circumcentre ≈ 5.2 µm from each atom
+        [[0, 0], [9, 0], [4.5, 9 * np.sqrt(3) / 2]],
+        # Acute: circumcentre ≈ 5.11 µm from each atom, while the centroid
+        # is only ≈ 4.67 µm from the top one
+        [[0, 0], [9.5, 0], [4.75, 7]],
+    ],
+)
+def test_automatic_layout_between_atoms(atoms, shift):
+    # The atoms leave room for a trap (min distance of 5 µm) only in a tiny
+    # pocket around the triangle circumcentre. It must be found wherever the
+    # register sits.
+    atoms = np.array(atoms) + shift
+    sq = np.sum((np.roll(atoms, -1, 0) - np.roll(atoms, 1, 0)) ** 2, axis=1)
+    weights = sq * (sq.sum() - 2 * sq)
+    circumcentre = weights @ atoms / weights.sum()
     device = dataclasses.replace(AnalogDevice, pre_calibrated_layouts=())
     assert device.min_atom_distance == 5
     layout = (
@@ -887,10 +896,9 @@ def test_automatic_layout_between_atoms(shift):
         .with_automatic_layout(device)
         .layout
     )
-    # Every point of the pocket is within 0.42 µm of the centroid
-    centroid = atoms.mean(axis=0)
+    # Every point of the pocket is within 0.42 µm of the circumcentre
     assert np.any(
-        np.linalg.norm(layout.coords - centroid, axis=1) < 0.42
+        np.linalg.norm(layout.coords - circumcentre, axis=1) < 0.42
     ), layout.coords
 
 
