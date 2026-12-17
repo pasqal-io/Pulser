@@ -136,6 +136,21 @@ def generate_trap_coordinates(
     assert optimal_layout_filling <= max_layout_filling
     assert max_traps is None or min_traps <= max_traps
 
+    n_atoms = len(atom_coords)
+
+    # Accounts for the case when the needed number is less than min_traps
+    min_traps = max(
+        np.ceil(n_atoms / max_layout_filling).astype(int), min_traps
+    )
+
+    # Use max() in case min_traps is larger than the optimal number
+    target_traps = max(
+        np.round(n_atoms / optimal_layout_filling).astype(int),
+        min_traps,
+    )
+    if max_traps:
+        target_traps = min(target_traps, max_traps)
+
     # Candidate trap positions: a square mesh (cropped to the disk below)
     # plus the spots in between atoms that the mesh can miss
     mesh_axis = np.linspace(
@@ -154,21 +169,6 @@ def generate_trap_coordinates(
     in_disk = dist_to_origin <= max_radial_dist + pm.VALIDATION_TOLERANCE
     candidates, dist_to_origin = candidates[in_disk], dist_to_origin[in_disk]
 
-    n_atoms = len(atom_coords)
-
-    # Accounts for the case when the needed number is less than min_traps
-    min_traps = max(
-        np.ceil(n_atoms / max_layout_filling).astype(int), min_traps
-    )
-
-    # Use max() in case min_traps is larger than the optimal number
-    target_traps = max(
-        np.round(n_atoms / optimal_layout_filling).astype(int),
-        min_traps,
-    )
-    if max_traps:
-        target_traps = min(target_traps, max_traps)
-
     # Each new trap is the free candidate with the lowest score:
     #   mean distance to its 2 nearest atoms (low in the gaps between atoms)
     #   + _CENTER_WEIGHT * distance to the origin
@@ -184,7 +184,7 @@ def generate_trap_coordinates(
     # The part of the score that does not change as traps are placed
     static_score = nearest_dists.mean(axis=1) + _CENTER_WEIGHT * dist_to_origin
     # Each candidate is assigned to its nearest atom, for the balancing term
-    closest_atom = nearest_atoms[:, 0]
+    assigned_atom = nearest_atoms[:, 0]
     # Number of reservoir traps assigned to each atom so far
     reservoir_traps_per_atom = np.zeros(n_atoms)
     penalty_per_trap = _BALANCE_WEIGHT * min_trap_dist
@@ -192,6 +192,12 @@ def generate_trap_coordinates(
     # A candidate is free while it is far enough from every atom and trap.
     min_dist = min_trap_dist - pm.VALIDATION_TOLERANCE
     is_free = nearest_dists[:, 0] >= min_dist
+    # Candidates too close to an atom can never become free: drop them
+    # once so that each iteration below only scans the remaining ones
+    candidates = candidates[is_free]
+    static_score = static_score[is_free]
+    assigned_atom = assigned_atom[is_free]
+    is_free = np.ones(len(candidates), dtype=bool)
     # The layout starts with one trap under each atom
     traps = list(atom_coords)
     for _ in range(target_traps - n_atoms):
@@ -201,12 +207,12 @@ def generate_trap_coordinates(
             break
         score = (
             static_score[free]
-            + penalty_per_trap * reservoir_traps_per_atom[closest_atom[free]]
+            + penalty_per_trap * reservoir_traps_per_atom[assigned_atom[free]]
         )
         best = free[np.argmin(score)]
         traps.append(candidates[best])
         # Candidates of the same atom now score worse, spreading the traps
-        reservoir_traps_per_atom[closest_atom[best]] += 1
+        reservoir_traps_per_atom[assigned_atom[best]] += 1
         # Candidates too close to the new trap are no longer free
         is_free &= (
             np.linalg.norm(candidates - candidates[best], axis=1) >= min_dist
