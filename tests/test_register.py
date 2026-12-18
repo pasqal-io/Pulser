@@ -277,22 +277,22 @@ def test_hexagon():
     ],
 )
 def test_hexagon_based_lattices(lattice):
-    # Check rows
+    # Check hexagon rows
     with pytest.raises(
         ValueError,
         match=re.escape(
-            "The number of rows (`rows` = 0) must be greater than or equal "
-            "to 1."
+            "The number of hexagon rows (`hexagon_rows` = 0) must be greater "
+            "than or equal to 1."
         ),
     ):
         lattice(0, 2)
 
-    # Check columns
+    # Check hexagon columns
     with pytest.raises(
         ValueError,
         match=re.escape(
-            "The number of columns (`columns` = 0) must be greater than or "
-            "equal to 1."
+            "The number of hexagon columns (`hexagon_columns` = 0) must be "
+            "greater than or equal to 1."
         ),
     ):
         lattice(2, 0)
@@ -382,14 +382,15 @@ def test_kagome_lattice():
 
 def test_ruby_lattice():
     # Check aspect ratio
-    with pytest.raises(
-        ValueError,
-        match=re.escape(
-            "The aspect ratio (`aspect_ratio` = 0.5) must be greater than or "
-            "equal to 1."
-        ),
-    ):
-        Register.ruby_lattice(2, 2, aspect_ratio=0.5)
+    for aspect_ratio in (0.5, np.inf, np.nan):
+        with pytest.raises(
+            ValueError,
+            match=re.escape(
+                f"The aspect ratio (`aspect_ratio` = {aspect_ratio}) must be "
+                "a finite number greater than or equal to 1."
+            ),
+        ):
+            Register.ruby_lattice(2, 2, aspect_ratio=aspect_ratio)
 
     # By default, there is an atom on each link of a kagome lattice
     kagome = Register.kagome_lattice(2, 3, spacing=10.0, prefix="q")
@@ -821,9 +822,21 @@ def test_custom_register_torch(register_type, coords, patch_plt_show):
             {"rows": 3, "atoms_per_row": 5},
         ),
         (Register.hexagon, "spacing", {"layers": 5}),
-        (Register.honeycomb_lattice, "spacing", {"rows": 2, "columns": 3}),
-        (Register.kagome_lattice, "spacing", {"rows": 2, "columns": 3}),
-        (Register.ruby_lattice, "spacing", {"rows": 2, "columns": 3}),
+        (
+            Register.honeycomb_lattice,
+            "spacing",
+            {"hexagon_rows": 2, "hexagon_columns": 3},
+        ),
+        (
+            Register.kagome_lattice,
+            "spacing",
+            {"hexagon_rows": 2, "hexagon_columns": 3},
+        ),
+        (
+            Register.ruby_lattice,
+            "spacing",
+            {"hexagon_rows": 2, "hexagon_columns": 3},
+        ),
         (
             Register.max_connectivity,
             "spacing",

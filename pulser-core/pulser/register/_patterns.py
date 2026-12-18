@@ -159,45 +159,47 @@ def _place_hexagons(centers: np.ndarray, corners: np.ndarray) -> np.ndarray:
     return cast(np.ndarray, points[indices])
 
 
-def honeycomb_rect(rows: int, columns: int) -> np.ndarray:
+def honeycomb_rect(hexagon_rows: int, hexagon_columns: int) -> np.ndarray:
     """A honeycomb lattice pattern in a rectangular shape.
 
     Args:
-        rows: Number of rows of hexagons.
-        columns: Number of hexagons in each row.
+        hexagon_rows: Number of rows of hexagons.
+        hexagon_columns: Number of hexagons in each row.
 
     Returns:
         The coordinates of the points in the pattern.
     """
     # The hexagons share their sides
-    centers = triangular_rect(rows, columns) * np.sqrt(3)
+    centers = triangular_rect(hexagon_rows, hexagon_columns) * np.sqrt(3)
     # Swapping x and y makes the hexagon point up
     corners = triangular_hex(7)[1:, ::-1]
     return _place_hexagons(centers, corners)
 
 
-def kagome_rect(rows: int, columns: int) -> np.ndarray:
+def kagome_rect(hexagon_rows: int, hexagon_columns: int) -> np.ndarray:
     """A kagome lattice pattern in a rectangular shape.
 
     Args:
-        rows: Number of rows of hexagons.
-        columns: Number of hexagons in each row.
+        hexagon_rows: Number of rows of hexagons.
+        hexagon_columns: Number of hexagons in each row.
 
     Returns:
         The coordinates of the points in the pattern.
     """
     # The hexagons share their corners
-    centers = triangular_rect(rows, columns) * 2
+    centers = triangular_rect(hexagon_rows, hexagon_columns) * 2
     corners = triangular_hex(7)[1:]
     return _place_hexagons(centers, corners)
 
 
-def ruby_rect(rows: int, columns: int, aspect_ratio: float) -> np.ndarray:
+def ruby_rect(
+    hexagon_rows: int, hexagon_columns: int, aspect_ratio: float
+) -> np.ndarray:
     """A ruby lattice pattern in a rectangular shape.
 
     Args:
-        rows: Number of rows of hexagons.
-        columns: Number of hexagons in each row.
+        hexagon_rows: Number of rows of hexagons.
+        hexagon_columns: Number of hexagons in each row.
         aspect_ratio: Ratio between the long and the short sides of the
             rectangles.
 
@@ -206,7 +208,7 @@ def ruby_rect(rows: int, columns: int, aspect_ratio: float) -> np.ndarray:
     """
     # Each point of a honeycomb lattice becomes a triangle with sides of
     # length 1, which leaves a rectangle between neighbouring triangles
-    centers = honeycomb_rect(rows, columns)
+    centers = honeycomb_rect(hexagon_rows, hexagon_columns)
     # Distance between the centers of neighbouring triangles
     distance = aspect_ratio + 1 / np.sqrt(3)
     triangle = triangular_hex(3) - [0, 1 / np.sqrt(3)]  # Points down
