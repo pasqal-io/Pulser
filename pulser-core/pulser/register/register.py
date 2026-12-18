@@ -16,7 +16,7 @@
 from __future__ import annotations
 
 import warnings
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any, Optional, Union, cast
 
 import matplotlib.pyplot as plt
@@ -262,6 +262,160 @@ class Register(BaseRegister, RegDrawer):
         coords = pm.AbstractArray(patterns.triangular_hex(n_atoms)) * spacing_
 
         return cls.from_coordinates(coords, center=False, prefix=prefix)
+
+    @classmethod
+    def honeycomb_lattice(
+        cls,
+        hexagon_rows: int,
+        hexagon_columns: int,
+        spacing: float | pm.TensorLike = 4.0,
+        prefix: Optional[str] = None,
+    ) -> Register:
+        """Creates the register with the qubits in a honeycomb lattice.
+
+        Initializes the qubits on the corners of hexagons placed in horizontal
+        rows, where neighbouring hexagons share a side.
+
+        Args:
+            hexagon_rows: Number of rows of hexagons.
+            hexagon_columns: Number of hexagons in each row.
+            spacing: The distance between neighbouring qubits in μm.
+            prefix: The prefix for the qubit ids. If defined, each qubit
+                id starts with the prefix, followed by an int from 0 to N-1
+                (e.g. prefix='q' -> IDs: 'q0', 'q1', 'q2', ...).
+
+        Returns:
+            A register with qubits placed in a honeycomb lattice.
+        """
+        return cls._from_hexagons(
+            patterns.honeycomb_rect,
+            hexagon_rows,
+            hexagon_columns,
+            spacing,
+            prefix,
+        )
+
+    @classmethod
+    def kagome_lattice(
+        cls,
+        hexagon_rows: int,
+        hexagon_columns: int,
+        spacing: float | pm.TensorLike = 4.0,
+        prefix: Optional[str] = None,
+    ) -> Register:
+        """Creates the register with the qubits in a kagome lattice.
+
+        Initializes the qubits on the corners of hexagons placed in horizontal
+        rows, where neighbouring hexagons share a corner.
+
+        Args:
+            hexagon_rows: Number of rows of hexagons.
+            hexagon_columns: Number of hexagons in each row.
+            spacing: The distance between neighbouring qubits in μm.
+            prefix: The prefix for the qubit ids. If defined, each qubit
+                id starts with the prefix, followed by an int from 0 to N-1
+                (e.g. prefix='q' -> IDs: 'q0', 'q1', 'q2', ...).
+
+        Returns:
+            A register with qubits placed in a kagome lattice.
+        """
+        return cls._from_hexagons(
+            patterns.kagome_rect,
+            hexagon_rows,
+            hexagon_columns,
+            spacing,
+            prefix,
+        )
+
+    @classmethod
+    def ruby_lattice(
+        cls,
+        hexagon_rows: int,
+        hexagon_columns: int,
+        spacing: float | pm.TensorLike = 4.0,
+        aspect_ratio: float = 3**0.5,
+        prefix: Optional[str] = None,
+    ) -> Register:
+        """Creates the register with the qubits in a ruby lattice.
+
+        Initializes the qubits on the corners of triangles, with one triangle
+        around each point of a honeycomb lattice. There is a rectangle between
+        each pair of neighbouring triangles.
+
+        Args:
+            hexagon_rows: Number of rows of hexagons in the honeycomb lattice.
+            hexagon_columns: Number of hexagons in each row of the honeycomb
+                lattice.
+            spacing: The distance between neighbouring qubits in μm, i.e. the
+                side of the triangles and the short side of the rectangles.
+            aspect_ratio: The ratio between the long and the short sides of
+                the rectangles. By default, it is the square root of 3, which
+                places the qubits on the links of a kagome lattice.
+            prefix: The prefix for the qubit ids. If defined, each qubit
+                id starts with the prefix, followed by an int from 0 to N-1
+                (e.g. prefix='q' -> IDs: 'q0', 'q1', 'q2', ...).
+
+        Returns:
+            A register with qubits placed in a ruby lattice.
+        """
+        # Check aspect ratio
+        if not 1 <= aspect_ratio < np.inf:
+            raise ValueError(
+                f"The aspect ratio (`aspect_ratio` = {aspect_ratio})"
+                " must be a finite number greater than or equal to 1."
+            )
+
+        return cls._from_hexagons(
+            patterns.ruby_rect,
+            hexagon_rows,
+            hexagon_columns,
+            spacing,
+            prefix,
+            aspect_ratio=aspect_ratio,
+        )
+
+    @classmethod
+    def _from_hexagons(
+        cls,
+        pattern: Callable[..., np.ndarray],
+        hexagon_rows: int,
+        hexagon_columns: int,
+        spacing: float | pm.TensorLike,
+        prefix: Optional[str],
+        **pattern_kwargs: float,
+    ) -> Register:
+        """Creates the register from a pattern with rows of hexagons."""
+        # Check hexagon rows
+        if hexagon_rows < 1:
+            raise ValueError(
+                "The number of hexagon rows"
+                f" (`hexagon_rows` = {hexagon_rows})"
+                " must be greater than or equal to 1."
+            )
+
+        # Check hexagon columns
+        if hexagon_columns < 1:
+            raise ValueError(
+                "The number of hexagon columns"
+                f" (`hexagon_columns` = {hexagon_columns})"
+                " must be greater than or equal to 1."
+            )
+
+        spacing_ = pm.AbstractArray(spacing)
+        # Check spacing
+        if spacing_ <= 0.0:
+            raise ValueError(
+                f"Spacing between atoms (`spacing` = {spacing})"
+                " must be greater than 0."
+            )
+
+        coords = (
+            pm.AbstractArray(
+                pattern(hexagon_rows, hexagon_columns, **pattern_kwargs)
+            )
+            * spacing_
+        )
+        return cls.from_coordinates(coords, center=True, prefix=prefix)
 
     @classmethod
     def max_connectivity(
