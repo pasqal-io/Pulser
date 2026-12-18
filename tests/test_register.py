@@ -811,8 +811,42 @@ def test_automatic_layout(optimal_filling, reg, max_atom_num):
             == trap_num
         )
 
-    with pytest.raises(TypeError, match="must be an instance of 'Device'"):
+    with pytest.raises(TypeError, match="must be an instance of 'BaseDevice'"):
+        reg.with_automatic_layout(AnalogDevice.to_abstract_repr())
+
+    # A VirtualDevice works when the required parameters are defined
+    virtual_dev = dataclasses.replace(
+        MockDevice,
+        max_radial_distance=device.max_radial_distance,
+        min_atom_distance=device.min_atom_distance,
+        max_layout_filling=device.max_layout_filling,
+        optimal_layout_filling=device.optimal_layout_filling,
+    )
+    virtual_reg = reg.with_automatic_layout(virtual_dev)
+    assert virtual_reg == reg
+    assert virtual_reg.layout.number_of_traps == trap_num
+
+    # ... but not when they are missing
+    with pytest.raises(
+        ValueError,
+        match=re.escape(
+            "To generate a layout automatically, 'max_radial_distance' must"
+            " be defined and 'min_atom_distance' must be greater than 0, not"
+            " 0.0 in 'MockDevice'."
+        ),
+    ):
         reg.with_automatic_layout(MockDevice)
+    # Only 'max_radial_distance' is present
+    with pytest.raises(
+        ValueError,
+        match=re.escape(
+            "To generate a layout automatically, 'min_atom_distance' must be"
+            " greater than 0, not 0.0 in 'MockDevice'."
+        ),
+    ):
+        reg.with_automatic_layout(
+            dataclasses.replace(virtual_dev, min_atom_distance=0.0)
+        )
 
     # Minimum number of traps is too high
     with pytest.raises(RuntimeError, match="Failed to find a site"):
@@ -834,6 +868,67 @@ def test_automatic_layout(optimal_filling, reg, max_atom_num):
         big_reg.with_automatic_layout(device).layout.number_of_traps
         >= min_traps
     )
+
+
+@pytest.mark.parametrize("shift", [0.0, 0.3, 0.6])
+@pytest.mark.parametrize(
+    "atoms",
+    [
+        # Equilateral, 9 µm sides: circumcentre ≈ 5.2 µm from each atom
+        [[0, 0], [9, 0], [4.5, 9 * np.sqrt(3) / 2]],
+        # Acute: circumcentre ≈ 5.11 µm from each atom, while the centroid
+        # is only ≈ 4.67 µm from the top one
+        [[0, 0], [9.5, 0], [4.75, 7]],
+    ],
+)
+def test_automatic_layout_between_atoms(atoms, shift):
+    # The atoms leave room for a trap (min distance of 5 µm) only in a tiny
+    # pocket around the triangle circumcentre. It must be found wherever the
+    # register sits.
+    atoms = np.array(atoms) + shift
+    sq = np.sum((np.roll(atoms, -1, 0) - np.roll(atoms, 1, 0)) ** 2, axis=1)
+    weights = sq * (sq.sum() - 2 * sq)
+    circumcentre = weights @ atoms / weights.sum()
+    device = dataclasses.replace(AnalogDevice, pre_calibrated_layouts=())
+    assert device.min_atom_distance == 5
+    layout = (
+        Register.from_coordinates(atoms, center=False, prefix="q")
+        .with_automatic_layout(device)
+        .layout
+    )
+    # Every point of the pocket is within 0.42 µm of the circumcentre
+    assert np.any(
+        np.linalg.norm(layout.coords - circumcentre, axis=1) < 0.42
+    ), layout.coords
+
+
+@pytest.mark.parametrize(
+    "atoms",
+    [
+        [[0, 0]],
+        [[0, 0], [10, 0]],
+        # Collinear atoms: no Delaunay triangles
+        [[-10, 0], [0, 0], [10, 0]],
+    ],
+)
+def test_automatic_layout_no_triangles(atoms):
+    device = dataclasses.replace(AnalogDevice, pre_calibrated_layouts=())
+    layout = (
+        Register.from_coordinates(atoms, center=False, prefix="q")
+        .with_automatic_layout(device)
+        .layout
+    )
+    assert layout.number_of_traps >= device.min_layout_traps
+    # Atoms sit on traps and all traps respect the minimum distance
+    for atom in atoms:
+        assert np.isclose(
+            np.linalg.norm(layout.coords - atom, axis=1), 0
+        ).any()
+    dists = np.linalg.norm(
+        layout.coords[:, None] - layout.coords[None], axis=-1
+    )
+    np.fill_diagonal(dists, np.inf)
+    assert dists.min() >= device.min_atom_distance - 1e-6
 
 
 def test_automatic_layout_diff():
