@@ -197,6 +197,17 @@ class TestDetuningMap:
         assert repr(w_map) == f"WeightMap_{w_map.static_hash()}"
         assert w_map != det_map
 
+    @pytest.mark.parametrize("weights", [[1, 1], [1, 1.0], [1.0, 1]])
+    def test_hash_independent_of_weights_dtype(self, weights):
+        coords = [(0, 0), (5, 0)]
+        float_map = DetuningMap(coords, [1.0, 1.0])
+        det_map = DetuningMap(coords, weights)
+        assert det_map.weights == (1.0, 1.0)
+        assert all(isinstance(w, float) for w in det_map.weights)
+        assert det_map == float_map
+        assert det_map.static_hash() == float_map.static_hash()
+        assert repr(det_map) == repr(float_map)
+
     def test_detuning_map_bad_init(
         self,
         layout: RegisterLayout,
