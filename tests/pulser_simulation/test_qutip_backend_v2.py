@@ -389,6 +389,51 @@ def test_leakage(amp_sigma):
     )
 
 
+@pytest.mark.parametrize(
+    "solver, temperature, n_trajectories",
+    [
+        (Solver.MESOLVER, 0.0, None),
+        # mcsolve still samples bad atoms in each trajectory
+        (Solver.MCSOLVER, 0.0, 1000),
+        # The doppler noise needs trajectories, each one starting with the
+        # state preparation errors in the initial state
+        (Solver.MESOLVER, 50.0, 50),
+    ],
+)
+def test_state_prep_errors_with_leakage(solver, temperature, n_trajectories):
+    # Far apart atoms that are fully excited, unless badly prepared
+    reg = pulser.Register.rectangle(1, 2, spacing=1000.0, prefix="q")
+    seq = pulser.Sequence(reg, pulser.MockDevice)
+    seq.declare_channel("ch0", "rydberg_global")
+    seq.add(pulser.Pulse.ConstantPulse(500, 2 * np.pi, 0.0, 0.0), "ch0")
+    leak = np.zeros((3, 3))
+    leak[2, 0] = 1.0  # |x><r|, with a zero rate
+    state_prep_error = 0.2
+    qutip_config = QutipConfig(
+        observables=[StateResult(evaluation_times=[1.0])],
+        noise_model=pulser.NoiseModel(
+            state_prep_error=state_prep_error,
+            with_leakage=True,
+            eff_noise_rates=[0.0],
+            eff_noise_opers=[leak],
+            temperature=temperature,
+        ),
+        solver=solver,
+        n_trajectories=n_trajectories,
+    )
+    np.random.seed(123)
+    final_state = QutipBackendV2(seq, config=qutip_config).run().final_state
+
+    r_proj = np.zeros((3, 3))
+    r_proj[0, 0] = 1.0
+    q0_in_r = QutipOperator(
+        qutip.tensor(qutip.Qobj(r_proj), qutip.qeye(3)), ("r", "g", "x")
+    )
+    assert q0_in_r.expect(final_state) == pytest.approx(
+        1 - state_prep_error, abs=0.03
+    )
+
+
 def test_register_detuning_detection():
     natoms = 2
     reg = pulser.Register.rectangle(1, natoms, spacing=1000.0, prefix="q")
@@ -644,6 +689,39 @@ def test_dmm_temperature_without_spot_waist():
         ),
     ):
         QutipBackendV2(seq, config=config)
+
+
+@pytest.mark.parametrize("basis", ["ground-rydberg", "XY"])
+def test_dmm_detuning_matches_global_detuning(basis):
+    # On qubits of weight 1, a DMM reproduces a global detuning of the same
+    # sign as the one it imposes
+    in_xy = basis == "XY"
+    channel = "mw_global" if in_xy else "rydberg_global"
+    dmm_id = "dmm_1" if in_xy else "dmm_0"
+    detuning = 6.0 if in_xy else -6.0
+
+    reg = pulser.Register.from_coordinates(
+        [(0.0, 0.0), (0.0, 8.0)], prefix="q"
+    )
+    det_map = reg.define_detuning_map({"q0": 1.0, "q1": 1.0})
+
+    seq_dmm = pulser.Sequence(reg, pulser.MockDevice)
+    seq_dmm.declare_channel("ch0", channel)
+    seq_dmm.add(pulser.Pulse.ConstantPulse(400, 10, 0, 0), "ch0")
+    seq_dmm.config_detuning_map(det_map, dmm_id)
+    seq_dmm.add_dmm_detuning(pulser.ConstantWaveform(400, detuning), dmm_id)
+
+    seq_global = pulser.Sequence(reg, pulser.MockDevice)
+    seq_global.declare_channel("ch0", channel)
+    seq_global.add(pulser.Pulse.ConstantPulse(400, 10, detuning, 0), "ch0")
+
+    config = QutipConfig(
+        noise_model=pulser.NoiseModel(),
+        observables=[StateResult(evaluation_times=[1.0])],
+    )
+    state_dmm = QutipBackendV2(seq_dmm, config=config).run().state[-1]
+    state_global = QutipBackendV2(seq_global, config=config).run().state[-1]
+    assert state_dmm.overlap(state_global) == pytest.approx(1.0)
 
 
 @pytest.mark.parametrize("modulation", [True, False])

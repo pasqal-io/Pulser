@@ -121,6 +121,8 @@ class Hamiltonian:
             self._collapse_ops += [
                 self._build_operator([(operator, [qid])], self.op_matrix)
                 for qid in self._register.qubit_ids
+                # Bad atoms don't take part in the dynamics
+                if not self.noise_trajectory.bad_atoms[qid]
             ]
 
     def _set_config(self) -> None:
@@ -245,9 +247,13 @@ class Hamiltonian:
     ) -> tuple[dict[States, qutip.Qobj], dict[str, qutip.Qobj]]:
         """Determine basis and projector operators."""
         dim = len(eigenbasis)
-        with qutip.CoreOptions(default_dtype="CSR"):
-            basis = {b: qutip.basis(dim, i) for i, b in enumerate(eigenbasis)}
-            op_matrix = {"I": qutip.qeye(dim)}
+        # Passing the dtype is much faster than using qutip.CoreOptions,
+        # which rebuilds qutip's dispatch tables (since qutip 5.2)
+        basis = {
+            b: qutip.basis(dim, i, dtype="CSR")
+            for i, b in enumerate(eigenbasis)
+        }
+        op_matrix = {"I": qutip.qeye(dim, dtype="CSR")}
         for proj0 in eigenbasis:
             for proj1 in eigenbasis:
                 proj_name = "sigma_" + proj0 + proj1
