@@ -70,7 +70,7 @@ class WeightMap(Traps, RegDrawer):
                 f"Number of traps ({len(cast(list, trap_coordinates))}) and "
                 f"weights ({len(weights)}) don't match."
             )
-        weights_arr = np.array(weights)
+        weights_arr = np.array(weights, dtype=float)
         in_range = (weights_arr >= -pm.VALIDATION_TOLERANCE) & (
             weights_arr <= 1 + pm.VALIDATION_TOLERANCE
         )
