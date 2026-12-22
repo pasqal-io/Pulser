@@ -14,6 +14,7 @@
 """Base class for the backend interface."""
 from __future__ import annotations
 
+import dataclasses
 import warnings
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
@@ -27,6 +28,7 @@ from pulser.backend.results import Results
 from pulser.backend.state import State
 from pulser.channels.dmm import DMM
 from pulser.devices import Device
+from pulser.devices._device_datacls import BaseDevice
 
 
 class Backend(ABC):
@@ -103,6 +105,9 @@ class EmulatorBackend(Backend):
         """Initializes the backend."""
         super().__init__(sequence, mimic_qpu=mimic_qpu)
         self._config = self.validate_config(config or self.default_config)
+        self._config = self._with_device_noise_model(
+            self._config, sequence.device
+        )
 
         noise_model = self._config.noise_model
 
@@ -138,6 +143,18 @@ class EmulatorBackend(Backend):
                 f"ignored; '{config.n_trajectories=}' will be used instead.",
                 stacklevel=2,
             )
+
+    @staticmethod
+    def _with_device_noise_model(
+        config: EmulationConfig, device: BaseDevice
+    ) -> EmulationConfig:
+        """Puts the noise model of the device in the config, if preferred."""
+        if not config.prefer_device_noise_model or device.noise_model is None:
+            return config
+        return config.with_changes(
+            # 'runs' is ignored in favour of 'config.n_trajectories'
+            noise_model=dataclasses.replace(device.noise_model, runs=None)
+        )
 
     @classproperty
     def config_type(cls) -> Type[EmulationConfig]:

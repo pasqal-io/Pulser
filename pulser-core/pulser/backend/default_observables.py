@@ -80,7 +80,8 @@ class BitStrings(Observable):
     """Stores bitstrings sampled from the state at the evaluation times.
 
     Error rates are taken from the NoiseModel passed to the backend via
-    the EmulationConfig.
+    the EmulationConfig, or from the one of the sequence's device if it is
+    defined and ``prefer_device_noise_model=True``.
     The bitstrings are stored as a Counter[str].
 
     Args:
