@@ -507,10 +507,23 @@ def test_emulator_backend(sequence):
                 sequence.device,
                 noise_model=pulser.NoiseModel(amp_sigma=0.1, runs=3),
             )
-        ConcreteEmulator(
+        emu = ConcreteEmulator(
             pulser.Sequence(sequence.register, _device),
             config=_config,
         )
+    # The noise model of the device is used, but not its 'runs'
+    assert emu._config.noise_model == pulser.NoiseModel(amp_sigma=0.1)
+
+    # The warnings of the device's noise model are not repeated
+    with pytest.deprecated_call():
+        _device = dataclasses.replace(
+            sequence.device,
+            noise_model=pulser.NoiseModel(amp_sigma=0.1, samples_per_run=2),
+        )
+    emu = ConcreteEmulator(
+        pulser.Sequence(sequence.register, _device), config=_config
+    )
+    assert emu._config.noise_model == _device.noise_model
 
     emu = ConcreteEmulator(sequence, config=concrete_config)
 

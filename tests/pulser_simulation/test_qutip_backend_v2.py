@@ -191,8 +191,8 @@ def test_qutip_backend_v2_default_noise_model(capfd, print_progress):
         backend._sim_obj._hamiltonian_data.noise_model.dephasing_rate == 0.01
     )
 
-    # However, the config will contain the given noise model
-    assert backend._config.noise_model.p_false_neg == 0.1
+    # And so should the config
+    assert backend._config.noise_model == noisy_device.noise_model
 
     backend.run()
     out, _ = capfd.readouterr()
@@ -201,6 +201,56 @@ def test_qutip_backend_v2_default_noise_model(capfd, print_progress):
         if print_progress
         else ""
     )
+
+
+@pytest.mark.parametrize("from_samples", [True, False])
+@pytest.mark.parametrize(
+    "leakage",
+    [
+        {},
+        dict(
+            with_leakage=True,
+            eff_noise_rates=[0.1],
+            eff_noise_opers=[[[0, 0, 0], [0, 0, 0], [1, 0, 0]]],  # |x><r|
+        ),
+    ],
+)
+def test_device_detection_errors(leakage, from_samples):
+    # 'sequence' excites both atoms, but this device never detects "r"
+    device = dataclasses.replace(
+        pulser.MockDevice,
+        noise_model=pulser.NoiseModel(p_false_neg=1.0, **leakage),
+    )
+    seq = sequence(device)
+    config = QutipConfig(
+        observables=[BitStrings()], prefer_device_noise_model=True
+    )
+    if from_samples:
+        results = QutipBackendV2.run_from_sequence_samples(
+            sample(seq), seq.register, device, config=config
+        )
+    else:
+        backend = QutipBackendV2(seq, config=config)
+        assert backend._config.noise_model == device.noise_model
+        results = backend.run()
+    assert results.final_bitstrings == {"00": 1000}
+
+
+@pytest.mark.parametrize(
+    "device_noise_model, prefer_device",
+    [(None, True), (pulser.NoiseModel(p_false_neg=1.0), False)],
+)
+def test_given_noise_model_is_kept(device_noise_model, prefer_device):
+    device = dataclasses.replace(
+        pulser.MockDevice, noise_model=device_noise_model
+    )
+    config = QutipConfig(
+        observables=[BitStrings()],
+        noise_model=pulser.NoiseModel(p_false_pos=0.1),
+        prefer_device_noise_model=prefer_device,
+    )
+    backend = QutipBackendV2(sequence(device), config=config)
+    assert backend._config.noise_model == config.noise_model
 
 
 def test_qutip_backend_v2_stochastic_noise():
@@ -654,16 +704,21 @@ def test_run_twice():
     assert s1.overlap(s2) / (s1.norm() * s2.norm()) != pytest.approx(1.0)
 
 
-def test_dmm_temperature_without_spot_waist():
+@pytest.mark.parametrize("prefer_device", [True, False])
+def test_dmm_temperature_without_spot_waist(prefer_device):
     reg = pulser.Register.from_coordinates(
         [(0.0, 0.0), (6.0, 0.0)], center=False, prefix="q"
     )
     det_map = reg.define_detuning_map({"q0": 1.0, "q1": 0.5})
 
+    register_noise = pulser.NoiseModel(
+        trap_waist=1, trap_depth=1, temperature=0.5
+    )
     mock_device = dataclasses.replace(
         AnalogDevice.to_virtual(),
         dmm_objects=(DMM(),),
         reusable_channels=True,
+        noise_model=register_noise if prefer_device else pulser.NoiseModel(),
     )
 
     seq = pulser.Sequence(reg, mock_device)
@@ -673,9 +728,8 @@ def test_dmm_temperature_without_spot_waist():
     seq.add_dmm_detuning(pulser.ConstantWaveform(100, -10), "dmm_0")
 
     config = QutipConfig(
-        noise_model=pulser.NoiseModel(
-            trap_waist=1, trap_depth=1, temperature=0.5
-        ),
+        noise_model=pulser.NoiseModel() if prefer_device else register_noise,
+        prefer_device_noise_model=prefer_device,
         observables=[StateResult(evaluation_times=[1.0])],
     )
 
@@ -689,6 +743,14 @@ def test_dmm_temperature_without_spot_waist():
         ),
     ):
         QutipBackendV2(seq, config=config)
+
+    # The noise model that is not used is not checked
+    QutipBackendV2(
+        seq,
+        config=config.with_changes(
+            prefer_device_noise_model=not prefer_device
+        ),
+    )
 
 
 @pytest.mark.parametrize("basis", ["ground-rydberg", "XY"])

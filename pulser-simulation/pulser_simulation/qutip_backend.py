@@ -151,7 +151,7 @@ class QutipBackendV2(EmulatorBackend):
         self._sim_obj = QutipEmulator.from_sequence(
             sequence,
             sampling_rate=self._config.sampling_rate,
-            noise_model=self._get_noise_model(self._config, sequence.device),
+            noise_model=self._config.noise_model,
             with_modulation=self._config.with_modulation,
             solver=self._config.solver,
             n_trajectories=self._config.n_trajectories,
@@ -173,15 +173,6 @@ class QutipBackendV2(EmulatorBackend):
         }
 
         self._sim_obj._validate_options_and_set_defaults(self._qutip_options)
-
-    @staticmethod
-    def _get_noise_model(
-        config: EmulationConfig, device: BaseDevice
-    ) -> NoiseModel:
-        noise_model: None | NoiseModel = None
-        if config.prefer_device_noise_model:
-            noise_model = device.noise_model
-        return noise_model or config.noise_model
 
     def run(self) -> Results:
         """Executes the sequence on the backend."""
@@ -207,14 +198,16 @@ class QutipBackendV2(EmulatorBackend):
             device: The device to emulate.
             config: The configuration for the Qutip emulation.
         """
-        config = config or QutipBackendV2.default_config
+        config = QutipBackendV2._with_device_noise_model(
+            config or QutipBackendV2.default_config, device
+        )
         sim_obj = QutipEmulator(
             sequence_samples,
             register,
             device,
             sampling_rate=config.sampling_rate,
             config=None,
-            noise_model=QutipBackendV2._get_noise_model(config, device),
+            noise_model=config.noise_model,
             solver=config.solver,
             n_trajectories=config.n_trajectories,
         )
