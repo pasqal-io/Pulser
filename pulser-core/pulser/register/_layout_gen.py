@@ -18,12 +18,6 @@ from scipy.spatial import Delaunay, cKDTree
 
 import pulser.math as pm
 
-# Penalty per µm of distance from the origin, relative to atom distances
-_CENTER_WEIGHT = 0.1
-# Penalty (in units of min_trap_dist) for each reservoir trap already
-# placed next to the same atom, to spread traps across all atoms
-_BALANCE_WEIGHT = 0.5
-
 
 def _candidates_between_atoms(
     atom_coords: np.ndarray, atom_tree: cKDTree, min_trap_dist: float
@@ -103,6 +97,8 @@ def generate_trap_coordinates(
     mesh_resolution: float = 1.0,
     min_traps: int = 1,
     max_traps: int | None = None,
+    center_weight: float = 0.1,
+    balance_weight: float = 0.5,
 ) -> list[np.ndarray]:
     """Generates trap coordinates for a collection of atom coordinates.
 
@@ -118,8 +114,8 @@ def generate_trap_coordinates(
     Each trap is the candidate with the lowest score, which is the sum of:
         - the mean distance to its 2 nearest atoms (favoring traps in between
           atoms),
-        - _CENTER_WEIGHT * distance to the origin (favoring central traps),
-        - _BALANCE_WEIGHT * min_trap_dist * reservoir traps already placed
+        - center_weight * distance to the origin (favoring central traps),
+        - balance_weight * min_trap_dist * reservoir traps already placed
           next to its nearest atom (spreading traps across all atoms).
 
     Args:
@@ -133,6 +129,10 @@ def generate_trap_coordinates(
             coordinates, in µm.
         min_traps: The minimum number of traps in the resulting layout.
         max_traps: The maximum number of traps in the resulting layout.
+        center_weight: Penalty per µm of distance from the origin, relative
+            to the atom distances.
+        balance_weight: Penalty (in units of min_trap_dist) for each
+            reservoir trap already placed next to the same atom.
     """
     optimal_layout_filling = optimal_layout_filling or max_layout_filling
     assert optimal_layout_filling <= max_layout_filling
@@ -172,8 +172,8 @@ def generate_trap_coordinates(
 
     # Each new trap is the free candidate with the lowest score:
     #   mean distance to its 2 nearest atoms (low in the gaps between atoms)
-    #   + _CENTER_WEIGHT * distance to the origin
-    #   + _BALANCE_WEIGHT * min_trap_dist * reservoir traps already placed
+    #   + center_weight * distance to the origin
+    #   + balance_weight * min_trap_dist * reservoir traps already placed
     #     next to its nearest atom
     # Only the last term changes as traps are placed.
 
@@ -183,12 +183,12 @@ def generate_trap_coordinates(
         candidates, k=list(range(1, n_nearest + 1))  # so result is always 2D
     )
     # The part of the score that does not change as traps are placed
-    static_score = nearest_dists.mean(axis=1) + _CENTER_WEIGHT * dist_to_origin
+    static_score = nearest_dists.mean(axis=1) + center_weight * dist_to_origin
     # Each candidate is assigned to its nearest atom, for the balancing term
     assigned_atom = nearest_atoms[:, 0]
     # Number of reservoir traps assigned to each atom so far
     reservoir_traps_per_atom = np.zeros(n_atoms)
-    penalty_per_trap = _BALANCE_WEIGHT * min_trap_dist
+    penalty_per_trap = balance_weight * min_trap_dist
 
     # A candidate is free while it is far enough from every atom and trap.
     min_dist = min_trap_dist - pm.VALIDATION_TOLERANCE

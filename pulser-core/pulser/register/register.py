@@ -339,6 +339,9 @@ class Register(BaseRegister, RegDrawer):
         self,
         device: BaseDevice,
         layout_slug: str | None = None,
+        *,
+        center_weight: float = 0.1,
+        balance_weight: float = 0.5,
     ) -> Register:
         """Replicates the register with an automatically generated layout.
 
@@ -349,10 +352,16 @@ class Register(BaseRegister, RegDrawer):
                 `VirtualDevice` is accepted if it defines
                 `max_radial_distance` and a positive `min_atom_distance`.
             layout_slug: An optional slug for the generated layout.
+            center_weight: How strongly to favor traps close to the origin.
+                Higher values give a more compact layout, with traps further
+                from the atoms.
+            balance_weight: How strongly to spread the traps evenly across the
+                atoms. With 0, traps can crowd around some of the atoms.
 
         Raises:
             ValueError: If `device` is a `VirtualDevice` lacking the
-                parameters needed for the layout generation.
+                parameters needed for the layout generation, or if a weight
+                is negative or not finite.
             RuntimeError: If the automatic layout generation fails to meet
                 the device constraints.
             NotImplementedError: When the register has differentiable
@@ -381,6 +390,15 @@ class Register(BaseRegister, RegDrawer):
                 + " and ".join(missing)
                 + f" in '{device.name}'."
             )
+        for name, weight in (
+            ("center_weight", center_weight),
+            ("balance_weight", balance_weight),
+        ):
+            if not 0 <= weight < np.inf:
+                raise ValueError(
+                    f"'{name}' must be a finite number greater than or equal "
+                    f"to 0, not {weight}."
+                )
         if self._coords_arr.requires_grad:
             raise NotImplementedError(
                 "'Register.with_automatic_layout()' does not support "
@@ -412,6 +430,8 @@ class Register(BaseRegister, RegDrawer):
             optimal_layout_filling=device.optimal_layout_filling,
             min_traps=device.min_layout_traps,
             max_traps=max_traps,
+            center_weight=center_weight,
+            balance_weight=balance_weight,
         )
         layout = pulser.register.RegisterLayout(trap_coords, slug=layout_slug)
         trap_ids = layout.get_traps_from_coordinates(

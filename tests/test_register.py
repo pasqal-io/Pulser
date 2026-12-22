@@ -931,6 +931,58 @@ def test_automatic_layout_no_triangles(atoms):
     assert dists.min() >= device.min_atom_distance - 1e-6
 
 
+def test_automatic_layout_weights():
+    device = dataclasses.replace(
+        AnalogDevice,
+        pre_calibrated_layouts=(),
+        min_layout_traps=1,
+        optimal_layout_filling=0.25,
+    )
+    # One atom at the center and another far from it
+    atoms = np.array([[0.0, 0.0], [25.0, 0.0]])
+    reg = Register.from_coordinates(atoms, center=False, prefix="q")
+
+    def get_traps(**weights):
+        return reg.with_automatic_layout(device, **weights).layout.coords
+
+    default_traps = get_traps()
+    assert len(default_traps) == 8
+    np.testing.assert_array_equal(
+        get_traps(center_weight=0.1, balance_weight=0.5), default_traps
+    )
+
+    # A higher center_weight brings the traps closer to the origin
+    def mean_radius(traps):
+        return np.linalg.norm(traps, axis=1).mean()
+
+    assert mean_radius(get_traps(center_weight=1.0)) < mean_radius(
+        get_traps(center_weight=0.0)
+    )
+
+    # Without balancing, the traps crowd around the central atom
+    def traps_per_atom(traps):
+        dists = np.linalg.norm(traps[:, None] - atoms[None], axis=-1)
+        return np.bincount(dists.argmin(axis=1), minlength=2).tolist()
+
+    assert traps_per_atom(default_traps) == [4, 4]
+    assert max(traps_per_atom(get_traps(balance_weight=0.0))) > 4
+
+
+@pytest.mark.parametrize("weight", ["center_weight", "balance_weight"])
+@pytest.mark.parametrize("value", [-0.1, np.inf, np.nan])
+def test_automatic_layout_invalid_weights(weight, value):
+    with pytest.raises(
+        ValueError,
+        match=re.escape(
+            f"'{weight}' must be a finite number greater than or equal to 0,"
+            f" not {value}."
+        ),
+    ):
+        Register.square(2, spacing=10, prefix="q").with_automatic_layout(
+            AnalogDevice, **{weight: value}
+        )
+
+
 def test_automatic_layout_diff():
     torch = pytest.importorskip("torch")
     with pytest.raises(
