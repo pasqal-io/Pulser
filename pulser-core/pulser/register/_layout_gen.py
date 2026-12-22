@@ -26,7 +26,7 @@ _BALANCE_WEIGHT = 0.5
 
 
 def _candidates_between_atoms(
-    atom_coords: np.ndarray, min_trap_dist: float
+    atom_coords: np.ndarray, atom_tree: cKDTree, min_trap_dist: float
 ) -> np.ndarray:
     """Midpoints of nearby atom pairs and circumcentres of atom triangles.
 
@@ -40,7 +40,7 @@ def _candidates_between_atoms(
     triangle circumcentres capture any remaining useful candidates.
     """
     # Midpoints of close pairs
-    close_pairs = cKDTree(atom_coords).query_pairs(
+    close_pairs = atom_tree.query_pairs(
         r=4 * min_trap_dist, output_type="ndarray"
     )
     candidates = [atom_coords[close_pairs].mean(axis=1)]
@@ -80,7 +80,8 @@ def _acute_circumcentres(triangles: np.ndarray) -> np.ndarray:
     # a² + b² + c² per triangle, shape (n_triangles, 1) to broadcast
     sum_sq_edge_lengths = sq_edge_lengths.sum(axis=1, keepdims=True)
     # Unnormalised barycentric weights of the circumcentre:
-    # a²(b² + c² - a²), b²(c² + a² - b²), c²(a² + b² - c²)
+    # a²(b² + c² - a²), b²(c² + a² - b²), c²(a² + b² - c²), see
+    # https://en.wikipedia.org/wiki/Circumcircle#Barycentric_coordinates
     weights = sq_edge_lengths * (sum_sq_edge_lengths - 2 * sq_edge_lengths)
     # A negative weight means an angle > 90°, i.e. circumcentre outside
     is_non_obtuse = np.all(weights >= 0, axis=1)
@@ -114,12 +115,12 @@ def generate_trap_coordinates(
     close as possible to optimal_layout_filling, while being above min_traps
     and below max_traps.
 
-    Each trap is the candidate with the lowest score, a weighted sum of:
-        - the mean distance to its nearest atoms (favoring traps in between
+    Each trap is the candidate with the lowest score, which is the sum of:
+        - the mean distance to its 2 nearest atoms (favoring traps in between
           atoms),
-        - the number of traps already placed next to the same atom (spreading
-          traps across all atoms),
-        - the distance to the origin.
+        - _CENTER_WEIGHT * distance to the origin (favoring central traps),
+        - _BALANCE_WEIGHT * min_trap_dist * reservoir traps already placed
+          next to its nearest atom (spreading traps across all atoms).
 
     Args:
         atom_coords: The coordinates where atoms will be placed.
@@ -159,9 +160,13 @@ def generate_trap_coordinates(
     if max_traps:
         target_traps = min(target_traps, max_traps)
 
+    atom_tree = cKDTree(atom_coords)  # not a copy, so don't modify atom_coords
     # Add the spots in between atoms that the mesh can miss
     candidates = np.concatenate(
-        [coords, _candidates_between_atoms(atom_coords, min_trap_dist)]
+        [
+            coords,
+            _candidates_between_atoms(atom_coords, atom_tree, min_trap_dist),
+        ]
     )
     dist_to_origin = np.linalg.norm(candidates, axis=1)
 
@@ -174,7 +179,7 @@ def generate_trap_coordinates(
 
     # A KD-tree query keeps memory linear in the number of candidates.
     n_nearest = min(2, n_atoms)
-    nearest_dists, nearest_atoms = cKDTree(atom_coords).query(
+    nearest_dists, nearest_atoms = atom_tree.query(
         candidates, k=list(range(1, n_nearest + 1))  # so result is always 2D
     )
     # The part of the score that does not change as traps are placed
