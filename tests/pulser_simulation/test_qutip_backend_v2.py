@@ -216,7 +216,7 @@ def test_qutip_backend_v2_default_noise_model(capfd, print_progress):
     ],
 )
 def test_device_detection_errors(leakage, from_samples):
-    # The detector of this device never sees the "r" state
+    # 'sequence' excites both atoms, but this device never detects "r"
     device = dataclasses.replace(
         pulser.MockDevice,
         noise_model=pulser.NoiseModel(p_false_neg=1.0, **leakage),
@@ -230,7 +230,9 @@ def test_device_detection_errors(leakage, from_samples):
             sample(seq), seq.register, device, config=config
         )
     else:
-        results = QutipBackendV2(seq, config=config).run()
+        backend = QutipBackendV2(seq, config=config)
+        assert backend._config.noise_model == device.noise_model
+        results = backend.run()
     assert results.final_bitstrings == {"00": 1000}
 
 

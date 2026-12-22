@@ -148,12 +148,16 @@ class EmulatorBackend(Backend):
     def _with_device_noise_model(
         config: EmulationConfig, device: BaseDevice
     ) -> EmulationConfig:
-        """Puts the noise model of the device in the config, if preferred."""
+        """A config with the device's noise model, if any and if preferred."""
         if not config.prefer_device_noise_model or device.noise_model is None:
             return config
         return config.with_changes(
             # 'runs' is ignored in favour of 'config.n_trajectories'
-            noise_model=dataclasses.replace(device.noise_model, runs=None)
+            noise_model=(
+                dataclasses.replace(device.noise_model, runs=None)
+                if device.noise_model.runs is not None
+                else device.noise_model
+            )
         )
 
     @classproperty
