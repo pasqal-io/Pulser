@@ -594,10 +594,10 @@ class QutipEmulator:
                     "Incompatible shape of initial state."
                     + f"Expected {legal_shape}, got {shape}."
                 )
-            self._initial_state = (
-                qutip.Qobj(state, dims=legal_dims).unit().to("CSR")
-            )
-            if self._initial_state == self._all_ground_state(
+            self._initial_state = qutip.Qobj(state, dims=legal_dims).unit()
+            if _state_prep_in_initial_state(
+                self.noise_model, self.solver
+            ) and self._initial_state == self._all_ground_state(
                 with_state_prep_errors=False
             ):
                 # The state preparation errors still apply to it

@@ -2876,6 +2876,20 @@ def test_state_prep_errors_in_initial_state(monkeypatch):
         assert isinstance(doppler_sim.run(), NoisyResults)
 
 
+@pytest.mark.parametrize("dtype", ["Dense", "CSR"])
+@pytest.mark.parametrize("all_ground", [True, False])
+def test_initial_state_keeps_dtype(dtype, all_ground):
+    reg = Register.from_coordinates([(0, 0), (8, 0)], prefix="q")
+    seq = Sequence(reg, MockDevice)
+    seq.declare_channel("ryd", "rydberg_global")
+    seq.add(Pulse.ConstantPulse(100, 1, 0, 0), "ryd")
+    sim = QutipEmulator.from_sequence(seq)
+    state = qutip.basis([2, 2], [1, 1 if all_ground else 0], dtype=dtype)
+    sim.set_initial_state(state)
+    assert sim.initial_state == state
+    assert sim.initial_state.dtype is state.dtype
+
+
 def test_density_matrix_initial_state():
     reg = Register.from_coordinates([(0, 0), (8, 0)], prefix="q")
     seq = Sequence(reg, MockDevice)
