@@ -352,11 +352,10 @@ class Register(BaseRegister, RegDrawer):
                 `VirtualDevice` is accepted if it defines
                 `max_radial_distance` and a positive `min_atom_distance`.
             layout_slug: An optional slug for the generated layout.
-            center_weight: How strongly to favor traps close to the origin.
-                Higher values give a more compact layout, with traps further
-                from the atoms.
-            balance_weight: How strongly to spread the traps evenly across the
-                atoms. With 0, traps can crowd around some of the atoms.
+            center_weight: How strongly to favor traps close to the origin
+                over traps close to the atoms. Use 0 to disable.
+            balance_weight: How strongly to favor spreading the traps evenly
+                across the atoms. Use 0 to disable.
 
         Raises:
             ValueError: If `device` is a `VirtualDevice` lacking the

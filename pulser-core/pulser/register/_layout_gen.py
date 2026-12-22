@@ -182,19 +182,18 @@ def generate_trap_coordinates(
     nearest_dists, nearest_atoms = atom_tree.query(
         candidates, k=list(range(1, n_nearest + 1))  # so result is always 2D
     )
-    # A candidate is free while it is far enough from every atom and trap.
+    # Candidates too close to an atom can never hold a trap: drop them
     min_dist = min_trap_dist - pm.VALIDATION_TOLERANCE
-    is_free = nearest_dists[:, 0] >= min_dist
-    # Candidates too close to an atom can never become free: drop them
-    # once so that everything below only handles the remaining ones
-    candidates = candidates[is_free]
+    valid_candidates = nearest_dists[:, 0] >= min_dist
+    candidates = candidates[valid_candidates]
     # The part of the score that does not change as traps are placed
     static_score = (
-        nearest_dists[is_free].mean(axis=1)
-        + center_weight * dist_to_origin[is_free]
+        nearest_dists[valid_candidates].mean(axis=1)
+        + center_weight * dist_to_origin[valid_candidates]
     )
     # Each candidate is assigned to its nearest atom, for the balancing term
-    assigned_atom = nearest_atoms[is_free, 0]
+    assigned_atom = nearest_atoms[valid_candidates, 0]
+    # A candidate is free while it is also far enough from every trap
     is_free = np.ones(len(candidates), dtype=bool)
     # Number of reservoir traps assigned to each atom so far
     reservoir_traps_per_atom = np.zeros(n_atoms)
