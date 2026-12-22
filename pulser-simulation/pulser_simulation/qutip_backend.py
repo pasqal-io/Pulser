@@ -17,6 +17,8 @@ from __future__ import annotations
 import warnings
 from typing import Any
 
+import qutip
+
 import pulser
 from pulser.backend.abc import Backend, EmulatorBackend
 from pulser.backend.config import EmulationConfig, EmulatorConfig
@@ -39,6 +41,14 @@ def _get_state_tag(results: Results) -> str | None:
         if tag.startswith(StateResult()._base_tag):
             return tag
     return None
+
+
+def _normalized(state: qutip.Qobj) -> qutip.Qobj:
+    if state.isoper:
+        # For a density matrix, the trace norm used by unit() is equal to
+        # the trace, which is much cheaper to compute on sparse matrices
+        return state / state.tr()
+    return state.unit()
 
 
 class QutipBackend(Backend):
@@ -254,7 +264,7 @@ class QutipBackendV2(EmulatorBackend):
             for qutip_res in single_res:
                 t = qutip_res.evaluation_time
                 state = QutipState(
-                    qutip_res.state.unit(), eigenstates=eigenstates
+                    _normalized(qutip_res.state), eigenstates=eigenstates
                 )
                 ham: QutipOperator = QutipOperator(
                     sim_obj._get_noiseless_hamiltonian(
@@ -286,24 +296,27 @@ class QutipBackendV2(EmulatorBackend):
             for cleanres_noisyseq, reps in sim_obj._noisy_runs(
                 **qutip_options
             ):
-                for _ in range(reps):
-                    res = Results(
+                reps_results = [
+                    Results(
                         atom_order=tuple(sim_obj._register.qubit_ids),
                         total_duration=sim_obj.total_duration_ns,
                     )
-                    for qutip_res in cleanres_noisyseq:
-                        t = qutip_res.evaluation_time
-
-                        state = QutipState(
-                            qutip_res.state.unit(), eigenstates=eigenstates
-                        )
-                        ham = QutipOperator(
-                            sim_obj._get_noiseless_hamiltonian(
-                                config.noise_model.with_leakage
-                            )._hamiltonian(t * res.total_duration / 1000),
-                            eigenstates=eigenstates,
-                        )
-
+                    for _ in range(reps)
+                ]
+                # The repetitions share the same states, so each one is
+                # normalized (and the Hamiltonian evaluated) only once
+                for qutip_res in cleanres_noisyseq:
+                    t = qutip_res.evaluation_time
+                    state = QutipState(
+                        _normalized(qutip_res.state), eigenstates=eigenstates
+                    )
+                    ham = QutipOperator(
+                        sim_obj._get_noiseless_hamiltonian(
+                            config.noise_model.with_leakage
+                        )._hamiltonian(t * sim_obj.total_duration_ns / 1000),
+                        eigenstates=eigenstates,
+                    )
+                    for res in reps_results:
                         for callback in config.callbacks:
                             callback(
                                 config=config,
@@ -320,7 +333,7 @@ class QutipBackendV2(EmulatorBackend):
                                 hamiltonian=ham,
                                 result=res,
                             )
-                    results.append(res)
+                results.extend(reps_results)
             custom_aggregators = {}
             if (state_tag := _get_state_tag(results[0])) is not None:
                 custom_aggregators[state_tag] = density_matrix_aggregator
