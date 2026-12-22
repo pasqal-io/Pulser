@@ -41,8 +41,14 @@ def sample(
                 )
             kwargs["qubits"] = seq.register.qubits
         samples = ch_schedule.get_samples(**kwargs)
+        samples._ends_early = samples.duration < seq.get_duration()
         if extended_duration:
             samples = samples.extend_duration(extended_duration)
+        elif modulation and samples._ends_early:
+            # Includes the fall time, where the detuning goes to 0
+            samples = samples.extend_duration(
+                ch_schedule.get_duration(include_fall_time=True)
+            )
         if modulation:
             samples = samples.modulate(
                 ch_schedule.channel_obj,

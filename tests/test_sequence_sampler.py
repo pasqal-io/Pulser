@@ -61,7 +61,8 @@ def assert_extended_samples(seq: pulser.Sequence) -> None:
     """Check the samples between the end of each channel and the extension.
 
     Up to the channel's duration, the samples are unchanged; after it, the
-    amplitude is 0 and the detuning and phase keep their last value.
+    amplitude is 0 and the detuning and phase keep their last value. The
+    detuning is also 0 if another channel ends later.
     """
     ext_duration = seq.get_duration(include_fall_time=True) + 1
     samples = sample(seq)
@@ -71,13 +72,15 @@ def assert_extended_samples(seq: pulser.Sequence) -> None:
         ext_ch_samples = ext_samples.channel_samples[ch]
         assert ext_ch_samples.duration == ext_duration
         duration = ch_samples.duration
+        ends_early = duration < samples.max_duration
         for qty in ("amp", "det", "phase", "centered_phase"):
             arr = getattr(ch_samples, qty).as_array()
             ext_arr = getattr(ext_ch_samples, qty).as_array()
             np.testing.assert_array_equal(ext_arr[:duration], arr)
+            is_zero = qty == "amp" or (qty == "det" and ends_early)
             np.testing.assert_array_equal(
                 ext_arr[duration:],
-                0.0 if qty == "amp" or duration == 0 else arr[-1],
+                0.0 if is_zero or duration == 0 else arr[-1],
             )
 
 
@@ -598,6 +601,28 @@ def test_extend_duration(with_custom_centered_phase):
             0.0 if qty == "amp" else old_qty_samples[-1],
         )
     assert extended_short.slots == short.slots
+
+
+@pytest.mark.parametrize("modulation", [False, True])
+@pytest.mark.parametrize("extended_duration", [None, 3000])
+@pytest.mark.parametrize("all_local", [False, True])
+def test_channel_ending_early(
+    mod_device, all_local, extended_duration, modulation
+):
+    """Its detuning goes to 0, as if it was followed by a delay."""
+
+    def get_samples(seq):
+        samples = sample(seq, modulation, extended_duration)
+        return samples.to_nested_dict(all_local=all_local)
+
+    seq = pulser.Sequence(pulser.Register.square(1, prefix="q"), mod_device)
+    seq.declare_channel("ch0", "rydberg_global")
+    seq.declare_channel("ch1", "rydberg_local", initial_target="q0")
+    seq.add(Pulse.ConstantPulse(500, 1, 5, 0), "ch0")
+    seq.add(Pulse.ConstantPulse(500, 1, 0, 0), "ch1")
+    got = get_samples(seq)
+    seq.delay(2 * mod_device.channels["rydberg_global"].rise_time, "ch0")
+    assert_nested_dict_equality(got, get_samples(seq))
 
 
 @pytest.mark.parametrize("custom_phase_jump_time", [None, 0, 100])

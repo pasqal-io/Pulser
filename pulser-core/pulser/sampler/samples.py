@@ -105,6 +105,7 @@ class ChannelSamples:
     eom_end_buffers: list[tuple[int, int]] = field(default_factory=list)
     target_time_slots: list[_TimeSlot] = field(default_factory=list)
     _centered_phase: pm.AbstractArray | None = None
+    _ends_early: bool = False
 
     def __post_init__(self) -> None:
         assert (
@@ -153,7 +154,8 @@ class ChannelSamples:
         """Extends the duration of the samples.
 
         Pads the amplitude with zeros, the detuning and the phase with
-        their last value (or zero if empty).
+        their last value (or zero if empty). The detuning is padded with
+        zeros if other channels of the sequence end later.
 
         Args:
             new_duration: The new duration for the samples (in ns).
@@ -173,6 +175,8 @@ class ChannelSamples:
         # When in EOM mode, we need to keep the detuning at detuning_off
         if self.eom_blocks and self.eom_blocks[-1].tf is None:
             final_detuning = float(self.eom_blocks[-1].detuning_off)
+        elif self._ends_early:
+            final_detuning = 0.0
         else:
             final_detuning = 0.0 if len(self.det) == 0 else float(self.det[-1])
         new_detuning = pm.pad(
