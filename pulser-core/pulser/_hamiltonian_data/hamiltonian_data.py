@@ -179,6 +179,27 @@ def _distances(register: BaseRegister) -> pm.AbstractArray:
     return pm.round(distances, COORD_PRECISION)
 
 
+def _check_detuning_map_spot_waist(
+    noise_model: NoiseModel, channels: Mapping[str, Channel]
+) -> None:
+    """Checks that register noise with a DMM has a spot waist defined."""
+    dmm_channels = [
+        name for name, ch in channels.items() if isinstance(ch, DMM)
+    ]
+
+    if (
+        dmm_channels
+        and "register" in noise_model.noise_types
+        and noise_model.detuning_map_spot_waist is None
+    ):
+        raise ValueError(
+            "Combining register noise with a DMM requires "
+            "`detuning_map_spot_waist` to be defined. If not "
+            "defined, atom thermal motion can lead to non-physical "
+            f"effects; sequence uses DMM channels {dmm_channels}."
+        )
+
+
 class HamiltonianData:
     r"""Information that can be used to generate an Hamiltonian.
 
@@ -785,6 +806,7 @@ class HamiltonianData:
                 "does not support "
                 f"simulation of noise types: {', '.join(not_supported)}."
             )
+        _check_detuning_map_spot_waist(noise_model, self.samples._ch_objs)
 
     @staticmethod
     @functools.cache

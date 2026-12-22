@@ -258,6 +258,23 @@ def test_init_errors(helpers):
             seq_samples, seq.register, pulser.DigitalAnalogDevice, None, None
         )
 
+    with pytest.raises(
+        ValueError,
+        match=re.escape(
+            "Combining register noise with a DMM requires "
+            "`detuning_map_spot_waist` to be defined. If not defined, atom "
+            "thermal motion can lead to non-physical effects; sequence uses "
+            "DMM channels ['dmm_0']."
+        ),
+    ):
+        HamiltonianData(
+            seq_samples,
+            seq.register,
+            pulser.DigitalAnalogDevice,
+            pulser.NoiseModel(trap_waist=1, trap_depth=1, temperature=0.5),
+            None,
+        )
+
     seq = pulser.Sequence(register, pulser.AnalogDevice)
     seq.declare_channel("ch0", "rydberg_global")
     with pytest.raises(
