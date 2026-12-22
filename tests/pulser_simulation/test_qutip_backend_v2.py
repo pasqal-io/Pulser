@@ -762,6 +762,25 @@ def test_run_from_sequence_samples(modulation):
     assert np.allclose(s1, s2, atol=0, rtol=1e-16)  # really the same
 
 
+def test_run_from_sequence_samples_dmm_without_spot_waist():
+    reg = pulser.Register({"q0": (0.0, 0.0)})
+    seq = pulser.Sequence(reg, pulser.MockDevice)
+    seq.config_detuning_map(reg.define_detuning_map({"q0": 1.0}), "dmm_0")
+    seq.add_dmm_detuning(pulser.ConstantWaveform(100, -10), "dmm_0")
+    config = QutipConfig(
+        observables=[StateResult()],
+        noise_model=pulser.NoiseModel(
+            trap_waist=1, trap_depth=1, temperature=0.5
+        ),
+    )
+    with pytest.raises(
+        ValueError, match="Combining register noise with a DMM requires"
+    ):
+        QutipBackendV2.run_from_sequence_samples(
+            sample(seq), reg, pulser.MockDevice, config=config
+        )
+
+
 def test_pauli_string_expectation():
     reg = pulser.Register.from_coordinates(
         [(0, 0), (6, 0), (0, 8)], prefix="q"

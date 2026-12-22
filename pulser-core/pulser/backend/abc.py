@@ -20,12 +20,14 @@ from collections.abc import Sequence
 from typing import ClassVar, Type, cast
 
 import pulser
+from pulser._hamiltonian_data.hamiltonian_data import (
+    _check_detuning_map_spot_waist,
+)
 from pulser.backend._classproperty import classproperty
 from pulser.backend.config import EmulationConfig
 from pulser.backend.observable import Callback
 from pulser.backend.results import Results
 from pulser.backend.state import State
-from pulser.channels.dmm import DMM
 from pulser.devices import Device
 
 
@@ -107,23 +109,9 @@ class EmulatorBackend(Backend):
         noise_model = self._config.noise_model
 
         if noise_model is not None:
-            dmm_channels = [
-                name
-                for name, ch in self._sequence.declared_channels.items()
-                if isinstance(ch, DMM)
-            ]
-
-            if (
-                dmm_channels
-                and "register" in noise_model.noise_types
-                and noise_model.detuning_map_spot_waist is None
-            ):
-                raise ValueError(
-                    "Combining register noise with a DMM requires "
-                    "`detuning_map_spot_waist` to be defined. If not "
-                    "defined, atom thermal motion can lead to non-physical "
-                    f"effects; sequence uses DMM channels {dmm_channels}."
-                )
+            _check_detuning_map_spot_waist(
+                noise_model, self._sequence.declared_channels
+            )
 
         if (
             self._config.prefer_device_noise_model

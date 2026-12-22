@@ -539,6 +539,21 @@ def test_emulator_backend(sequence):
         )
     )
 
+    reg = sequence.register
+    dmm_seq = pulser.Sequence(reg, MockDevice)
+    dmm_seq.config_detuning_map(reg.define_detuning_map({"q0": 1}), "dmm_0")
+    with pytest.raises(
+        ValueError, match="Combining register noise with a DMM requires"
+    ):
+        ConcreteEmulator(
+            dmm_seq,
+            config=concrete_config.with_changes(
+                noise_model=pulser.NoiseModel(
+                    trap_waist=1, trap_depth=1, temperature=0.5
+                )
+            ),
+        )
+
 
 def test_backend_config():
     with pytest.raises(
