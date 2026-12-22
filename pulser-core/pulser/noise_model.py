@@ -802,7 +802,7 @@ class NoiseModel:
         table: dict[str, tuple[Any, str]] = {}
         if "register" in self.noise_types:
             register_sigma_xy, register_sigma_z = _register_sigma_xy_z(
-                self.temperature * 1e-6,
+                self.temperature,
                 self.trap_waist,
                 cast(float, self.trap_depth),
             )

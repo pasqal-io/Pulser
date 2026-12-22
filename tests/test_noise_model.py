@@ -849,15 +849,15 @@ def test_noise_table_summary():
         disable_doppler=True,
     )
     noise_table = {
-        "register_sigma_xy": (0.0015811388300841897, "µm"),
-        "register_sigma_z": (0.008264487918871443, "µm"),
+        "register_sigma_xy": (1.5811388300841897, "µm"),
+        "register_sigma_z": (8.264487918871443, "µm"),
     }
     assert noise_model.get_noise_table() == noise_table
     summary = (
         "Noise summary:\n"
         + "- Register Position Fluctuations**:\n"
-        + "  - XY-Plane Position Fluctuations: 0.00158114 µm\n"
-        + "  - Z-Axis Position Fluctuations: 0.00826449 µm\n"
+        + "  - XY-Plane Position Fluctuations: 1.58114 µm\n"
+        + "  - Z-Axis Position Fluctuations: 8.26449 µm\n"
     )
     end_summary = (
         "**: Emulation will generate EmulationConfig.n_trajectories"
