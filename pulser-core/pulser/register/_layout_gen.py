@@ -34,9 +34,10 @@ def _candidates_between_atoms(
     best spots for traps placed in between atoms. A regular mesh often
     misses them because the space available there is very small.
 
-    For midpoints, we consider only pairs closer than 4 * min_trap_dist.
-    All pairs would be O(n_atoms**2), and wide gaps leave room for the mesh.
-    The triangle circumcentres capture any remaining useful candidates.
+    Midpoints are limited to pairs closer than 4 * min_trap_dist: the mesh
+    covers gaps wider than 2 * min_trap_dist + sqrt(2) * mesh_resolution,
+    so this leaves a margin while avoiding all O(n_atoms**2) pairs. The
+    triangle circumcentres capture any remaining useful candidates.
     """
     # Midpoints of close pairs
     close_pairs = cKDTree(atom_coords).query_pairs(
@@ -136,6 +137,13 @@ def generate_trap_coordinates(
     assert optimal_layout_filling <= max_layout_filling
     assert max_traps is None or min_traps <= max_traps
 
+    # Generate all coordinates where a trap can be placed
+    lx = 2 * max_radial_dist
+    side = np.linspace(0, lx, num=int(lx / mesh_resolution)) - max_radial_dist
+    x, y = np.meshgrid(side, side)
+    in_circle = x**2 + y**2 <= max_radial_dist**2
+    coords = np.c_[x[in_circle].ravel(), y[in_circle].ravel()]
+
     n_atoms = len(atom_coords)
 
     # Accounts for the case when the needed number is less than min_traps
@@ -151,23 +159,11 @@ def generate_trap_coordinates(
     if max_traps:
         target_traps = min(target_traps, max_traps)
 
-    # Candidate trap positions: a square mesh (cropped to the disk below)
-    # plus the spots in between atoms that the mesh can miss
-    mesh_axis = np.linspace(
-        -max_radial_dist,
-        max_radial_dist,
-        num=int(2 * max_radial_dist / mesh_resolution),
-    )
-    mesh_x, mesh_y = np.meshgrid(mesh_axis, mesh_axis)
+    # Add the spots in between atoms that the mesh can miss
     candidates = np.concatenate(
-        [
-            np.c_[mesh_x.ravel(), mesh_y.ravel()],
-            _candidates_between_atoms(atom_coords, min_trap_dist),
-        ]
+        [coords, _candidates_between_atoms(atom_coords, min_trap_dist)]
     )
     dist_to_origin = np.linalg.norm(candidates, axis=1)
-    in_disk = dist_to_origin <= max_radial_dist + pm.VALIDATION_TOLERANCE
-    candidates, dist_to_origin = candidates[in_disk], dist_to_origin[in_disk]
 
     # Each new trap is the free candidate with the lowest score:
     #   mean distance to its 2 nearest atoms (low in the gaps between atoms)
