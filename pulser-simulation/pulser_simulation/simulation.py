@@ -1102,7 +1102,10 @@ class QutipEmulator:
                 `noise_model.runs` or `config.runs`.
             extended_duration: Optional total duration (in ns) to sample and
                 emulate. Defaults to ``sequence.get_duration(
-                include_fall_time=with_modulation)``.
+                include_fall_time=with_modulation)``. With
+                ``with_modulation=True``, a value below
+                ``sequence.get_duration(include_fall_time=True)`` truncates the
+                modulated output. Must be at least ``sequence.get_duration()``.
         """
         if not isinstance(sequence, Sequence):
             raise TypeError(

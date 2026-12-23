@@ -920,3 +920,62 @@ def test_qutip_config_extended_duration_fixes_modulation_window():
         ValueError, match="Can't extend samples to a lower duration"
     ):
         QutipBackendV2(seq_low, config=short_config)
+
+    # Truncation occurs between sequence duration and include_fall_time=True.
+    seq_dur = seq_high.get_duration()
+    fall_dur = seq_high.get_duration(include_fall_time=True)
+    truncated_dur = (seq_dur + fall_dur) // 2
+    assert seq_dur < truncated_dur < fall_dur
+    trunc_config = QutipConfig(
+        with_modulation=True,
+        extended_duration=truncated_dur,
+        observables=[StateResult(evaluation_times=[1.0])],
+    )
+    trunc_res = QutipBackendV2(seq_high, config=trunc_config).run()
+    assert trunc_res.total_duration == truncated_dur
+    assert trunc_res.get_result("state", 1.0) != (
+        QutipBackendV2(
+            seq_high,
+            config=QutipConfig(
+                with_modulation=True,
+                extended_duration=fall_dur,
+                observables=[StateResult(evaluation_times=[1.0])],
+            ),
+        )
+        .run()
+        .get_result("state", 1.0)
+    )
+
+
+def test_run_from_sequence_samples_extended_duration():
+    reg = pulser.Register({"q0": (0.0, 0.0)})
+    seq = pulser.Sequence(reg, pulser.MockDevice)
+    seq.declare_channel("ch", "rydberg_global")
+    seq.add(pulser.Pulse.ConstantPulse(200, 10.0, 0.0, 0.0), "ch")
+
+    config = QutipConfig(
+        extended_duration=500,
+        observables=[StateResult(evaluation_times=[0.5])],
+    )
+    res_seq = QutipBackendV2(seq, config=config).run()
+    res_samples = QutipBackendV2.run_from_sequence_samples(
+        sample(seq), reg, pulser.MockDevice, config=config
+    )
+    assert res_seq.total_duration == 500
+    assert res_samples.total_duration == 500
+    assert res_samples.get_result("state", 0.5).probabilities()[
+        "r"
+    ] == pytest.approx(res_seq.get_result("state", 0.5).probabilities()["r"])
+
+    with pytest.raises(
+        ValueError, match="Can't extend samples to a lower duration"
+    ):
+        QutipBackendV2.run_from_sequence_samples(
+            sample(seq),
+            reg,
+            pulser.MockDevice,
+            config=QutipConfig(
+                extended_duration=100,
+                observables=[StateResult(evaluation_times=[1.0])],
+            ),
+        )

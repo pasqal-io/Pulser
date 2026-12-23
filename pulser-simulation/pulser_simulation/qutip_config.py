@@ -77,8 +77,12 @@ class QutipConfig(EmulationConfig[QutipState]):
         extended_duration: Optional total sequence sampling/emulation duration
             (in ns). When set with ``with_modulation=True``, overrides the
             content-dependent fall-time buffer so the emulation window stays
-            fixed regardless of pulse amplitude. Must be at least the sequence
-            duration.
+            fixed regardless of pulse amplitude; a value below
+            ``sequence.get_duration(include_fall_time=True)`` truncates the
+            modulated output. Must be at least the sequence duration (or at
+            least ``sequence_samples.max_duration`` when applied via
+            ``QutipBackendV2.run_from_sequence_samples``, where samples can
+            only be padded).
 
     See Also:
         EmulationConfig: The base configuration class for an EmulatorBackend.
