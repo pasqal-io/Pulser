@@ -17,6 +17,7 @@ import numpy as np
 from scipy.spatial import Delaunay, cKDTree
 
 import pulser.math as pm
+import pulser.register._patterns as patterns
 
 
 def _candidates_between_atoms(
@@ -29,7 +30,7 @@ def _candidates_between_atoms(
     misses them because the space available there is very small.
 
     Midpoints are limited to pairs closer than 4 * min_trap_dist: the mesh
-    covers gaps wider than 2 * min_trap_dist + sqrt(2) * mesh_resolution,
+    covers gaps wider than 2 * (min_trap_dist + mesh_resolution / sqrt(3)),
     so this leaves a margin while avoiding all O(n_atoms**2) pairs. The
     triangle circumcentres capture any remaining useful candidates.
     """
@@ -102,10 +103,16 @@ def generate_trap_coordinates(
 ) -> list[np.ndarray]:
     """Generates trap coordinates for a collection of atom coordinates.
 
-    The candidate trap positions are a mesh of resolution `mesh_resolution`
-    covering a disk of radius `max_radial_dist`, plus the midpoints and
-    triangle circumcentres of the atoms (so that traps can be placed in between
-    atoms). Candidates closer than `min_trap_dist` to any atom or trap are
+    The candidate trap positions are restricted to a disk of radius
+    `max_radial_dist` and consist of:
+        - a triangular mesh of resolution `mesh_resolution`, with horizontal
+          rows like in `Register.triangular_lattice()`,
+        - the 6 closest sites to each atom in a triangular lattice of spacing
+          `min_trap_dist`, with the same orientation as the mesh,
+        - the midpoints and triangle circumcentres of the atoms (so that traps
+          can be placed in between atoms).
+
+    Candidates closer than `min_trap_dist` to any atom or trap are
     discarded and traps are iteratively selected from the remaining ones
     until the ratio of atoms to traps is at most max_layout_filling and as
     close as possible to optimal_layout_filling, while being above min_traps
@@ -138,12 +145,12 @@ def generate_trap_coordinates(
     assert optimal_layout_filling <= max_layout_filling
     assert max_traps is None or min_traps <= max_traps
 
-    # Generate all coordinates where a trap can be placed
-    lx = 2 * max_radial_dist
-    side = np.linspace(0, lx, num=int(lx / mesh_resolution)) - max_radial_dist
-    x, y = np.meshgrid(side, side)
-    in_circle = x**2 + y**2 <= max_radial_dist**2
-    coords = np.c_[x[in_circle].ravel(), y[in_circle].ravel()]
+    # Triangular mesh centred on the origin, large enough to cover the disk
+    n_rows = int(max_radial_dist / (mesh_resolution * np.sqrt(3) / 2)) + 1
+    n_cols = int(max_radial_dist / mesh_resolution) + 1
+    mesh = mesh_resolution * patterns.triangular_rect(
+        2 * n_rows + 1, 2 * n_cols + 1
+    )
 
     n_atoms = len(atom_coords)
 
@@ -161,14 +168,20 @@ def generate_trap_coordinates(
         target_traps = min(target_traps, max_traps)
 
     atom_tree = cKDTree(atom_coords)  # not a copy, so don't modify atom_coords
-    # Add the spots in between atoms that the mesh can miss
+    # The closest sites around an atom (the first point is the atom itself)
+    closest_sites = min_trap_dist * patterns.triangular_hex(7)[1:]
+    # Add the spots next to and in between atoms that the mesh can miss
     candidates = np.concatenate(
         [
-            coords,
+            mesh,
+            (atom_coords[:, None] + closest_sites).reshape(-1, 2),
             _candidates_between_atoms(atom_coords, atom_tree, min_trap_dist),
         ]
     )
     dist_to_origin = np.linalg.norm(candidates, axis=1)
+    in_circle = dist_to_origin <= max_radial_dist
+    candidates = candidates[in_circle]
+    dist_to_origin = dist_to_origin[in_circle]
 
     # Each new trap is the free candidate with the lowest score:
     #   mean distance to its 2 nearest atoms (low in the gaps between atoms)
