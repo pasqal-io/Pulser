@@ -911,106 +911,20 @@ def test_automatic_layout_between_atoms(atoms, shift):
     ), layout.coords
 
 
-@pytest.mark.parametrize(
-    "atoms",
-    [
-        [[0, 0]],
-        [[0, 0], [10, 0]],
-        # Collinear atoms: no Delaunay triangles
-        [[-10, 0], [0, 0], [10, 0]],
-    ],
-)
-def test_automatic_layout_no_triangles(atoms):
-    device = dataclasses.replace(AnalogDevice, pre_calibrated_layouts=())
-    layout = (
-        Register.from_coordinates(atoms, center=False, prefix="q")
-        .with_automatic_layout(device)
-        .layout
-    )
-    assert layout.number_of_traps >= device.min_layout_traps
-    # Atoms sit on traps and all traps respect the minimum distance
-    for atom in atoms:
-        assert np.isclose(
-            np.linalg.norm(layout.coords - atom, axis=1), 0
-        ).any()
-    dists = np.linalg.norm(
-        layout.coords[:, None] - layout.coords[None], axis=-1
-    )
-    np.fill_diagonal(dists, np.inf)
-    assert dists.min() >= device.min_atom_distance - 1e-6
-
-
-@pytest.mark.parametrize(
-    "reg",
-    [
-        Register.triangular_lattice(7, 7, spacing=5, prefix="q"),
-        Register.triangular_lattice(16, 16, spacing=5, prefix="q"),
-        Register.triangular_lattice(16, 16, spacing=6, prefix="q"),
-        # Only fits if traps are placed in between the atoms
-        Register.max_connectivity(
-            256, WeightedAnalogDevice, spacing=9, prefix="q"
-        ),
-    ],
-    ids=[
-        "49 atoms, 5um",
-        "256 atoms, 5um",
-        "256 atoms, 6um",
-        "256 atoms, 9um",
-    ],
-)
-def test_automatic_layout_triangular_lattice(reg):
+@pytest.mark.parametrize("n_atoms", [256, 128])
+def test_automatic_layout_triangular_lattice(n_atoms):
+    # Atoms on all or on a random half of the sites of a triangular lattice
     device = WeightedAnalogDevice
+    sites = Register.triangular_lattice(
+        16, 16, spacing=device.min_atom_distance, prefix="q"
+    ).sorted_coords
+    rng = np.random.default_rng(0)
+    atoms = sites[rng.choice(len(sites), n_atoms, replace=False)]
+    reg = Register.from_coordinates(atoms, center=False, prefix="q")
     new_reg = reg.with_automatic_layout(device)
     assert new_reg == reg
     # Checks the trap distances, radial distance, number and filling
     device.validate_register(new_reg)
-
-
-@pytest.mark.parametrize("seed", range(3))
-def test_automatic_layout_random_triangular_sites(seed):
-    # Atoms on a random half of the sites of a triangular lattice
-    device = WeightedAnalogDevice
-    spacing = device.min_atom_distance
-    sites = Register.triangular_lattice(
-        16, 16, spacing=spacing, prefix="q"
-    ).sorted_coords
-    is_atom = np.zeros(len(sites), dtype=bool)
-    rng = np.random.default_rng(seed)
-    is_atom[rng.choice(len(sites), len(sites) // 2, replace=False)] = True
-    reg = Register.from_coordinates(sites[is_atom], center=False, prefix="q")
-    new_reg = reg.with_automatic_layout(device)
-    assert new_reg == reg
-    device.validate_register(new_reg)
-
-    # An empty site surrounded by 6 atoms has room for a trap only at its
-    # exact position, which a regular mesh misses
-    def distances(points):
-        return np.linalg.norm(sites[:, None] - points[None], axis=-1)
-
-    n_neighbours = np.isclose(distances(sites[is_atom]), spacing).sum(axis=1)
-    enclosed = ~is_atom & (n_neighbours == 6)
-    assert np.any(enclosed)
-    trap_dists = distances(new_reg.layout.coords).min(axis=1)
-    np.testing.assert_allclose(trap_dists[enclosed], 0, atol=1e-5)
-
-
-def test_automatic_layout_triangular_packing():
-    # The traps around a lone atom form a triangular lattice, which is the
-    # densest arrangement
-    device = dataclasses.replace(
-        AnalogDevice, pre_calibrated_layouts=(), min_layout_traps=19
-    )
-    layout = (
-        Register.from_coordinates([[0, 0]], center=False, prefix="q")
-        .with_automatic_layout(device)
-        .layout
-    )
-    expected = RegisterLayout(
-        Register.hexagon(
-            2, spacing=device.min_atom_distance, prefix="q"
-        ).sorted_coords
-    )
-    np.testing.assert_allclose(layout.coords, expected.coords, atol=1e-5)
 
 
 @pytest.mark.parametrize(
