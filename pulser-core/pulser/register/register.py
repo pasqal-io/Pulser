@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import warnings
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any, Optional, Union, cast
+from typing import TYPE_CHECKING, Any, Literal, Optional, Union, cast
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -36,7 +36,6 @@ from pulser.register._reg_drawer import RegDrawer
 from pulser.register.base_register import BaseRegister, QubitId
 
 if TYPE_CHECKING:
-    from pulser.devices import Device
     from pulser.devices._device_datacls import BaseDevice
 
 
@@ -338,18 +337,34 @@ class Register(BaseRegister, RegDrawer):
 
     def with_automatic_layout(
         self,
-        device: Device,
+        device: BaseDevice,
         layout_slug: str | None = None,
+        *,
+        center_weight: float = 0.1,
+        balance_weight: float = 0.5,
+        mesh: Literal["triangular", "square"] = "triangular",
     ) -> Register:
         """Replicates the register with an automatically generated layout.
 
         The generated `RegisterLayout` can be accessed via `Register.layout`.
 
         Args:
-            device: The device constraints for the layout generation.
+            device: The device constraints for the layout generation. A
+                `VirtualDevice` is accepted if it defines
+                `max_radial_distance` and a positive `min_atom_distance`.
             layout_slug: An optional slug for the generated layout.
+            center_weight: How strongly to favor traps close to the origin
+                over traps close to the atoms. Use 0 to disable.
+            balance_weight: How strongly to favor spreading the traps evenly
+                across the atoms. Use 0 to disable.
+            mesh: The type of lattice on which to look for trap positions.
+                Which one works best depends on the register, so it can be
+                worth trying both.
 
         Raises:
+            ValueError: If `device` is a `VirtualDevice` lacking the
+                parameters needed for the layout generation, if a weight is
+                negative or not finite, or if `mesh` is not valid.
             RuntimeError: If the automatic layout generation fails to meet
                 the device constraints.
             NotImplementedError: When the register has differentiable
@@ -359,10 +374,37 @@ class Register(BaseRegister, RegDrawer):
             Register: A new register instance with identical qubit IDs and
             coordinates but also the newly generated RegisterLayout.
         """
-        if not isinstance(device, pulser.devices.Device):
+        if not isinstance(device, pulser.devices._device_datacls.BaseDevice):
             raise TypeError(
-                "'device' must be an instance of 'Device', not "
+                "'device' must be an instance of 'BaseDevice', not "
                 f"{type(device)}."
+            )
+        missing = []
+        if device.max_radial_distance is None:
+            missing.append("'max_radial_distance' must be defined")
+        if device.min_atom_distance <= 0:
+            missing.append(
+                "'min_atom_distance' must be greater than 0, not "
+                f"{device.min_atom_distance}"
+            )
+        if missing:
+            raise ValueError(
+                "To generate a layout automatically, "
+                + " and ".join(missing)
+                + f" in '{device.name}'."
+            )
+        for name, weight in (
+            ("center_weight", center_weight),
+            ("balance_weight", balance_weight),
+        ):
+            if not 0 <= weight < np.inf:
+                raise ValueError(
+                    f"'{name}' must be a finite number greater than or equal "
+                    f"to 0, not {weight}."
+                )
+        if mesh not in ("triangular", "square"):
+            raise ValueError(
+                f"'mesh' must be 'triangular' or 'square', not {mesh!r}."
             )
         if self._coords_arr.requires_grad:
             raise NotImplementedError(
@@ -390,11 +432,14 @@ class Register(BaseRegister, RegDrawer):
         trap_coords = generate_trap_coordinates(
             self.sorted_coords,
             min_trap_dist=device.min_atom_distance,
-            max_radial_dist=device.max_radial_distance,
+            max_radial_dist=cast(int, device.max_radial_distance),
             max_layout_filling=device.max_layout_filling,
             optimal_layout_filling=device.optimal_layout_filling,
             min_traps=device.min_layout_traps,
             max_traps=max_traps,
+            center_weight=center_weight,
+            balance_weight=balance_weight,
+            mesh=mesh,
         )
         layout = pulser.register.RegisterLayout(trap_coords, slug=layout_slug)
         trap_ids = layout.get_traps_from_coordinates(

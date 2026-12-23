@@ -21,7 +21,12 @@ import numpy as np
 import pytest
 
 from pulser import Register, Register3D
-from pulser.devices import AnalogDevice, DigitalAnalogDevice, MockDevice
+from pulser.devices import (
+    AnalogDevice,
+    DigitalAnalogDevice,
+    MockDevice,
+    WeightedAnalogDevice,
+)
 from pulser.register import RegisterLayout
 
 
@@ -811,13 +816,47 @@ def test_automatic_layout(optimal_filling, reg, max_atom_num):
             == trap_num
         )
 
-    with pytest.raises(TypeError, match="must be an instance of 'Device'"):
+    with pytest.raises(TypeError, match="must be an instance of 'BaseDevice'"):
+        reg.with_automatic_layout(AnalogDevice.to_abstract_repr())
+
+    # A VirtualDevice works when the required parameters are defined
+    virtual_dev = dataclasses.replace(
+        MockDevice,
+        max_radial_distance=device.max_radial_distance,
+        min_atom_distance=device.min_atom_distance,
+        max_layout_filling=device.max_layout_filling,
+        optimal_layout_filling=device.optimal_layout_filling,
+    )
+    virtual_reg = reg.with_automatic_layout(virtual_dev)
+    assert virtual_reg == reg
+    assert virtual_reg.layout.number_of_traps == trap_num
+
+    # ... but not when they are missing
+    with pytest.raises(
+        ValueError,
+        match=re.escape(
+            "To generate a layout automatically, 'max_radial_distance' must"
+            " be defined and 'min_atom_distance' must be greater than 0, not"
+            " 0.0 in 'MockDevice'."
+        ),
+    ):
         reg.with_automatic_layout(MockDevice)
+    # Only 'max_radial_distance' is present
+    with pytest.raises(
+        ValueError,
+        match=re.escape(
+            "To generate a layout automatically, 'min_atom_distance' must be"
+            " greater than 0, not 0.0 in 'MockDevice'."
+        ),
+    ):
+        reg.with_automatic_layout(
+            dataclasses.replace(virtual_dev, min_atom_distance=0.0)
+        )
 
     # Minimum number of traps is too high
     with pytest.raises(RuntimeError, match="Failed to find a site"):
         reg.with_automatic_layout(
-            dataclasses.replace(device, min_layout_traps=200)
+            dataclasses.replace(device, min_layout_traps=300)
         )
 
     # The Register is larger than max_traps
@@ -834,6 +873,183 @@ def test_automatic_layout(optimal_filling, reg, max_atom_num):
         big_reg.with_automatic_layout(device).layout.number_of_traps
         >= min_traps
     )
+
+
+@pytest.mark.parametrize("shift", [0.0, 0.3, 0.6])
+@pytest.mark.parametrize(
+    "atoms",
+    [
+        # Equilateral, 9 µm sides: circumcentre ≈ 5.2 µm from each atom
+        [[0, 0], [9, 0], [4.5, 9 * np.sqrt(3) / 2]],
+        # Acute: circumcentre ≈ 5.11 µm from each atom, while the centroid
+        # is only ≈ 4.67 µm from the top one
+        [[0, 0], [9.5, 0], [4.75, 7]],
+    ],
+)
+def test_automatic_layout_between_atoms(atoms, shift):
+    # The atoms leave room for a trap (min distance of 5 µm) only in a tiny
+    # pocket around the triangle circumcentre. It must be found wherever the
+    # register sits.
+    atoms = np.array(atoms) + shift
+    sq = np.sum((np.roll(atoms, -1, 0) - np.roll(atoms, 1, 0)) ** 2, axis=1)
+    weights = sq * (sq.sum() - 2 * sq)
+    circumcentre = weights @ atoms / weights.sum()
+    # The closest sites to each atom are filled first, so ask for enough traps
+    # to also reach the ones in between atoms
+    device = dataclasses.replace(
+        AnalogDevice, pre_calibrated_layouts=(), min_layout_traps=15
+    )
+    assert device.min_atom_distance == 5
+    layout = (
+        Register.from_coordinates(atoms, center=False, prefix="q")
+        .with_automatic_layout(device)
+        .layout
+    )
+    # Every point of the pocket is within 0.42 µm of the circumcentre
+    assert np.any(
+        np.linalg.norm(layout.coords - circumcentre, axis=1) < 0.42
+    ), layout.coords
+
+
+@pytest.mark.parametrize("n_atoms", [256, 128])
+def test_automatic_layout_triangular_lattice(n_atoms):
+    # Atoms on all or on a random half of the sites of a triangular lattice
+    device = WeightedAnalogDevice
+    sites = Register.triangular_lattice(
+        16, 16, spacing=device.min_atom_distance, prefix="q"
+    ).sorted_coords
+    rng = np.random.default_rng(0)
+    atoms = sites[rng.choice(len(sites), n_atoms, replace=False)]
+    reg = Register.from_coordinates(atoms, center=False, prefix="q")
+    new_reg = reg.with_automatic_layout(device)
+    assert new_reg == reg
+    # Checks the trap distances, radial distance, number and filling
+    device.validate_register(new_reg)
+
+
+@pytest.mark.parametrize(
+    "mesh, rel_dists",
+    [
+        ("triangular", [0] + [1] * 6),
+        ("square", [0] + [1] * 4 + [np.sqrt(2)] * 4),
+    ],
+)
+def test_automatic_layout_closest_traps(mesh, rel_dists):
+    # The closest sites are found even if the atom is off the mesh
+    atom = np.array([0.37, 0.21])
+    device = dataclasses.replace(
+        AnalogDevice,
+        pre_calibrated_layouts=(),
+        min_layout_traps=len(rel_dists),
+    )
+    layout = (
+        Register.from_coordinates([atom], center=False, prefix="q")
+        .with_automatic_layout(device, mesh=mesh, center_weight=0.0)
+        .layout
+    )
+    dists = np.sort(np.linalg.norm(layout.coords - atom, axis=1))
+    np.testing.assert_allclose(
+        dists, device.min_atom_distance * np.array(rel_dists), atol=1e-5
+    )
+
+
+@pytest.mark.parametrize("mesh", ["triangular", "square"])
+def test_automatic_layout_isolated_atoms(mesh):
+    # Atoms far from all others also get a trap as close as possible
+    device = dataclasses.replace(AnalogDevice, pre_calibrated_layouts=())
+    cluster = Register.triangular_lattice(5, 5, spacing=5, prefix="q")
+    isolated = np.array([[30.0, 3.0], [-3.0, 30.0], [-30.0, -3.0]])
+    reg = Register.from_coordinates(
+        np.concatenate([cluster.sorted_coords, isolated]),
+        center=False,
+        prefix="q",
+    )
+    new_reg = reg.with_automatic_layout(device, mesh=mesh)
+    device.validate_register(new_reg)
+    dists = np.linalg.norm(
+        isolated[:, None] - new_reg.layout.coords[None], axis=-1
+    )
+    # The closest trap to each atom is its own, so check the second closest
+    np.testing.assert_allclose(
+        np.sort(dists, axis=1)[:, 1], device.min_atom_distance, atol=1e-5
+    )
+
+
+def test_automatic_layout_invalid_mesh():
+    with pytest.raises(
+        ValueError,
+        match="'mesh' must be 'triangular' or 'square', not 'hexagonal'",
+    ):
+        Register.square(2, spacing=10, prefix="q").with_automatic_layout(
+            AnalogDevice, mesh="hexagonal"
+        )
+
+
+def test_automatic_layout_stays_in_radius():
+    # Some of the closest traps to this atom are out of reach
+    device = dataclasses.replace(AnalogDevice, pre_calibrated_layouts=())
+    reg = Register.from_coordinates(
+        [[device.max_radial_distance, 0]], center=False, prefix="q"
+    )
+    # Without center_weight, nothing else favors the traps within reach
+    new_reg = reg.with_automatic_layout(
+        dataclasses.replace(device, min_layout_traps=10), center_weight=0.0
+    )
+    device.validate_register(new_reg)
+
+
+def test_automatic_layout_weights():
+    device = dataclasses.replace(
+        AnalogDevice,
+        pre_calibrated_layouts=(),
+        min_layout_traps=1,
+        optimal_layout_filling=0.25,
+    )
+    # One atom at the center and another far from it
+    atoms = np.array([[0.0, 0.0], [25.0, 0.0]])
+    reg = Register.from_coordinates(atoms, center=False, prefix="q")
+
+    def get_traps(**weights):
+        return reg.with_automatic_layout(device, **weights).layout.coords
+
+    default_traps = get_traps()
+    assert len(default_traps) == 8
+    np.testing.assert_array_equal(
+        get_traps(center_weight=0.1, balance_weight=0.5), default_traps
+    )
+
+    # A higher center_weight brings the traps closer to the origin
+    def mean_radius(traps):
+        return np.linalg.norm(traps, axis=1).mean()
+
+    assert mean_radius(get_traps(center_weight=1.0)) < mean_radius(
+        get_traps(center_weight=0.0)
+    )
+
+    # Without balancing, the traps crowd around the central atom
+    def traps_per_atom(traps):
+        dists = np.linalg.norm(traps[:, None] - atoms[None], axis=-1)
+        # Traps halfway between the atoms don't belong to either
+        dists = dists[~np.isclose(dists[:, 0], dists[:, 1])]
+        return np.bincount(dists.argmin(axis=1), minlength=2)
+
+    assert np.ptp(traps_per_atom(default_traps)) <= 1
+    assert np.ptp(traps_per_atom(get_traps(balance_weight=0.0))) > 1
+
+
+@pytest.mark.parametrize("weight", ["center_weight", "balance_weight"])
+@pytest.mark.parametrize("value", [-0.1, np.inf, np.nan])
+def test_automatic_layout_invalid_weights(weight, value):
+    with pytest.raises(
+        ValueError,
+        match=re.escape(
+            f"'{weight}' must be a finite number greater than or equal to 0,"
+            f" not {value}."
+        ),
+    ):
+        Register.square(2, spacing=10, prefix="q").with_automatic_layout(
+            AnalogDevice, **{weight: value}
+        )
 
 
 def test_automatic_layout_diff():
