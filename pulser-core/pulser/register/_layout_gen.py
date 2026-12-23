@@ -13,6 +13,8 @@
 # limitations under the License.
 from __future__ import annotations
 
+from typing import Literal
+
 import numpy as np
 from scipy.spatial import Delaunay, cKDTree
 
@@ -30,7 +32,7 @@ def _candidates_between_atoms(
     misses them because the space available there is very small.
 
     Midpoints are limited to pairs closer than 4 * min_trap_dist: the mesh
-    covers gaps wider than 2 * (min_trap_dist + mesh_resolution / sqrt(3)),
+    covers gaps wider than 2 * min_trap_dist + sqrt(2) * mesh_resolution,
     so this leaves a margin while avoiding all O(n_atoms**2) pairs. The
     triangle circumcentres capture any remaining useful candidates.
     """
@@ -100,15 +102,17 @@ def generate_trap_coordinates(
     max_traps: int | None = None,
     center_weight: float = 0.1,
     balance_weight: float = 0.5,
+    mesh: Literal["triangular", "square"] = "triangular",
 ) -> list[np.ndarray]:
     """Generates trap coordinates for a collection of atom coordinates.
 
     The candidate trap positions are restricted to a disk of radius
     `max_radial_dist` and consist of:
-        - a triangular mesh of resolution `mesh_resolution`, with horizontal
-          rows like in `Register.triangular_lattice()`,
-        - the 6 closest sites to each atom in a triangular lattice of spacing
-          `min_trap_dist`, with the same orientation as the mesh,
+        - a triangular or square mesh of resolution `mesh_resolution`, with
+          horizontal rows like in `Register.triangular_lattice()`,
+        - the closest sites to each atom in a lattice of the same type and
+          orientation as the mesh but of spacing `min_trap_dist` (6 sites
+          for a triangular lattice, 8 for a square one),
         - the midpoints and triangle circumcentres of the atoms (so that traps
           can be placed in between atoms).
 
@@ -119,8 +123,8 @@ def generate_trap_coordinates(
     and below max_traps.
 
     Each trap is the candidate with the lowest score, which is the sum of:
-        - the mean distance to its 2 nearest atoms (favoring traps in between
-          atoms),
+        - the distance to its nearest atom (favoring traps as close as
+          possible to an atom, including isolated ones),
         - center_weight * distance to the origin (favoring central traps),
         - balance_weight * min_trap_dist * reservoir traps already placed
           next to its nearest atom (spreading traps across all atoms).
@@ -140,17 +144,26 @@ def generate_trap_coordinates(
             to the atom distances.
         balance_weight: Penalty (in units of min_trap_dist) for each
             reservoir trap already placed next to the same atom.
+        mesh: The type of lattice used for the candidate coordinates.
     """
     optimal_layout_filling = optimal_layout_filling or max_layout_filling
     assert optimal_layout_filling <= max_layout_filling
     assert max_traps is None or min_traps <= max_traps
 
-    # Triangular mesh centred on the origin, large enough to cover the disk
-    n_rows = int(max_radial_dist / (mesh_resolution * np.sqrt(3) / 2)) + 1
+    # Mesh centred on the origin, large enough to cover the disk, and the
+    # closest sites around an atom in a lattice of the same type
     n_cols = int(max_radial_dist / mesh_resolution) + 1
-    mesh = mesh_resolution * patterns.triangular_rect(
-        2 * n_rows + 1, 2 * n_cols + 1
-    )
+    if mesh == "triangular":
+        n_rows = int(max_radial_dist / (mesh_resolution * np.sqrt(3) / 2)) + 1
+        mesh_coords = patterns.triangular_rect(2 * n_rows + 1, 2 * n_cols + 1)
+        closest_sites = patterns.triangular_hex(7)
+    else:
+        mesh_coords = patterns.square_rect(2 * n_cols + 1, 2 * n_cols + 1)
+        closest_sites = patterns.square_rect(3, 3)
+    mesh_coords = mesh_resolution * mesh_coords
+    # Includes the atom itself, which is discarded with the other candidates
+    # that are too close to an atom
+    closest_sites = min_trap_dist * closest_sites
 
     n_atoms = len(atom_coords)
 
@@ -168,12 +181,10 @@ def generate_trap_coordinates(
         target_traps = min(target_traps, max_traps)
 
     atom_tree = cKDTree(atom_coords)  # not a copy, so don't modify atom_coords
-    # The closest sites around an atom (the first point is the atom itself)
-    closest_sites = min_trap_dist * patterns.triangular_hex(7)[1:]
     # Add the spots next to and in between atoms that the mesh can miss
     candidates = np.concatenate(
         [
-            mesh,
+            mesh_coords,
             (atom_coords[:, None] + closest_sites).reshape(-1, 2),
             _candidates_between_atoms(atom_coords, atom_tree, min_trap_dist),
         ]
@@ -184,28 +195,25 @@ def generate_trap_coordinates(
     dist_to_origin = dist_to_origin[in_circle]
 
     # Each new trap is the free candidate with the lowest score:
-    #   mean distance to its 2 nearest atoms (low in the gaps between atoms)
+    #   distance to its nearest atom
     #   + center_weight * distance to the origin
     #   + balance_weight * min_trap_dist * reservoir traps already placed
     #     next to its nearest atom
     # Only the last term changes as traps are placed.
 
     # A KD-tree query keeps memory linear in the number of candidates.
-    n_nearest = min(2, n_atoms)
-    nearest_dists, nearest_atoms = atom_tree.query(
-        candidates, k=list(range(1, n_nearest + 1))  # so result is always 2D
-    )
+    nearest_dists, nearest_atoms = atom_tree.query(candidates)
     # Candidates too close to an atom can never hold a trap: drop them
     min_dist = min_trap_dist - pm.VALIDATION_TOLERANCE
-    valid_candidates = nearest_dists[:, 0] >= min_dist
+    valid_candidates = nearest_dists >= min_dist
     candidates = candidates[valid_candidates]
     # The part of the score that does not change as traps are placed
     static_score = (
-        nearest_dists[valid_candidates].mean(axis=1)
+        nearest_dists[valid_candidates]
         + center_weight * dist_to_origin[valid_candidates]
     )
     # Each candidate is assigned to its nearest atom, for the balancing term
-    assigned_atom = nearest_atoms[valid_candidates, 0]
+    assigned_atom = nearest_atoms[valid_candidates]
     # A candidate is free while it is also far enough from every trap
     is_free = np.ones(len(candidates), dtype=bool)
     # Number of reservoir traps assigned to each atom so far

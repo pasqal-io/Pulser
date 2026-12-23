@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import warnings
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any, Optional, Union, cast
+from typing import TYPE_CHECKING, Any, Literal, Optional, Union, cast
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -342,6 +342,7 @@ class Register(BaseRegister, RegDrawer):
         *,
         center_weight: float = 0.1,
         balance_weight: float = 0.5,
+        mesh: Literal["triangular", "square"] = "triangular",
     ) -> Register:
         """Replicates the register with an automatically generated layout.
 
@@ -356,11 +357,14 @@ class Register(BaseRegister, RegDrawer):
                 over traps close to the atoms. Use 0 to disable.
             balance_weight: How strongly to favor spreading the traps evenly
                 across the atoms. Use 0 to disable.
+            mesh: The type of lattice on which to look for trap positions.
+                Which one works best depends on the register, so it can be
+                worth trying both.
 
         Raises:
             ValueError: If `device` is a `VirtualDevice` lacking the
-                parameters needed for the layout generation, or if a weight
-                is negative or not finite.
+                parameters needed for the layout generation, if a weight is
+                negative or not finite, or if `mesh` is not valid.
             RuntimeError: If the automatic layout generation fails to meet
                 the device constraints.
             NotImplementedError: When the register has differentiable
@@ -398,6 +402,10 @@ class Register(BaseRegister, RegDrawer):
                     f"'{name}' must be a finite number greater than or equal "
                     f"to 0, not {weight}."
                 )
+        if mesh not in ("triangular", "square"):
+            raise ValueError(
+                f"'mesh' must be 'triangular' or 'square', not {mesh!r}."
+            )
         if self._coords_arr.requires_grad:
             raise NotImplementedError(
                 "'Register.with_automatic_layout()' does not support "
@@ -431,6 +439,7 @@ class Register(BaseRegister, RegDrawer):
             max_traps=max_traps,
             center_weight=center_weight,
             balance_weight=balance_weight,
+            mesh=mesh,
         )
         layout = pulser.register.RegisterLayout(trap_coords, slug=layout_slug)
         trap_ids = layout.get_traps_from_coordinates(
