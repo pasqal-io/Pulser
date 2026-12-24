@@ -206,19 +206,11 @@ class QutipBackendV2(EmulatorBackend):
             sequence_samples: The sampled sequence to emulate.
             register: The qubit register.
             device: The device to emulate.
-            config: The configuration for the Qutip emulation. If
-                ``config.extended_duration`` is set, the samples are padded to
-                that duration via ``SequenceSamples.extend_duration``
-                (already sampled/modulated sequences can only be padded,
-                never truncated).
+            config: The configuration for the Qutip emulation.
+                ``config.with_modulation`` and ``config.extended_duration``
+                are ignored on this path; pass them to ``sample()`` instead.
         """
         config = config or QutipBackendV2.default_config
-        if (
-            extended_duration := getattr(config, "extended_duration", None)
-        ) is not None:
-            sequence_samples = sequence_samples.extend_duration(
-                extended_duration
-            )
         sim_obj = QutipEmulator(
             sequence_samples,
             register,

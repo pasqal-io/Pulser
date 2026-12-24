@@ -945,37 +945,3 @@ def test_qutip_config_extended_duration_fixes_modulation_window():
         .run()
         .get_result("state", 1.0)
     )
-
-
-def test_run_from_sequence_samples_extended_duration():
-    reg = pulser.Register({"q0": (0.0, 0.0)})
-    seq = pulser.Sequence(reg, pulser.MockDevice)
-    seq.declare_channel("ch", "rydberg_global")
-    seq.add(pulser.Pulse.ConstantPulse(200, 10.0, 0.0, 0.0), "ch")
-
-    config = QutipConfig(
-        extended_duration=500,
-        observables=[StateResult(evaluation_times=[0.5])],
-    )
-    res_seq = QutipBackendV2(seq, config=config).run()
-    res_samples = QutipBackendV2.run_from_sequence_samples(
-        sample(seq), reg, pulser.MockDevice, config=config
-    )
-    assert res_seq.total_duration == 500
-    assert res_samples.total_duration == 500
-    assert res_samples.get_result("state", 0.5).probabilities()[
-        "r"
-    ] == pytest.approx(res_seq.get_result("state", 0.5).probabilities()["r"])
-
-    with pytest.raises(
-        ValueError, match="Can't extend samples to a lower duration"
-    ):
-        QutipBackendV2.run_from_sequence_samples(
-            sample(seq),
-            reg,
-            pulser.MockDevice,
-            config=QutipConfig(
-                extended_duration=100,
-                observables=[StateResult(evaluation_times=[1.0])],
-            ),
-        )

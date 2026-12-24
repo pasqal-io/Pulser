@@ -79,10 +79,10 @@ class QutipConfig(EmulationConfig[QutipState]):
             content-dependent fall-time buffer so the emulation window stays
             fixed regardless of pulse amplitude; a value below
             ``sequence.get_duration(include_fall_time=True)`` truncates the
-            modulated output. Must be at least the sequence duration (or at
-            least ``sequence_samples.max_duration`` when applied via
-            ``QutipBackendV2.run_from_sequence_samples``, where samples can
-            only be padded).
+            modulated output. Must be at least the sequence duration. Ignored
+            by ``QutipBackendV2.run_from_sequence_samples`` (same as
+            ``with_modulation``); pass ``extended_duration`` to ``sample()``
+            instead.
 
     See Also:
         EmulationConfig: The base configuration class for an EmulatorBackend.
