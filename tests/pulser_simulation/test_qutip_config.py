@@ -1,6 +1,7 @@
 import copy
 import json
 import re
+from typing import Any
 
 import numpy as np
 import pytest
@@ -406,4 +407,40 @@ def test_invalid_solver_error():
                 BitStrings(evaluation_times=[1.0]),
             ],
             solver="fakesolver",
+        )
+
+
+def test_extended_duration():
+    config = QutipConfig(
+        observables=[BitStrings(evaluation_times=[1.0])],
+        extended_duration=1500,
+    )
+    assert config.extended_duration == 1500
+    assert "extended_duration" in config._expected_kwargs()
+    re_config = QutipConfig.from_abstract_repr(config.to_abstract_repr())
+    assert re_config.extended_duration == 1500
+
+    invalid_duration: Any = 100.5
+    with pytest.raises(
+        TypeError, match="`extended_duration` must be an integer"
+    ):
+        QutipConfig(
+            observables=[BitStrings(evaluation_times=[1.0])],
+            extended_duration=invalid_duration,
+        )
+
+    with pytest.raises(
+        TypeError, match="`extended_duration` must be an integer"
+    ):
+        QutipConfig(
+            observables=[BitStrings(evaluation_times=[1.0])],
+            extended_duration=True,
+        )
+
+    with pytest.raises(
+        ValueError, match="`extended_duration` must be strictly positive"
+    ):
+        QutipConfig(
+            observables=[BitStrings(evaluation_times=[1.0])],
+            extended_duration=0,
         )

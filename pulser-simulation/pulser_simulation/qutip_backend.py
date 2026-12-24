@@ -155,6 +155,7 @@ class QutipBackendV2(EmulatorBackend):
             with_modulation=self._config.with_modulation,
             solver=self._config.solver,
             n_trajectories=self._config.n_trajectories,
+            extended_duration=self._config.extended_duration,
         )
 
         self._sim_obj.set_evaluation_times(
@@ -206,6 +207,8 @@ class QutipBackendV2(EmulatorBackend):
             register: The qubit register.
             device: The device to emulate.
             config: The configuration for the Qutip emulation.
+                ``config.with_modulation`` and ``config.extended_duration``
+                are ignored on this path; pass them to ``sample()`` instead.
         """
         config = config or QutipBackendV2.default_config
         sim_obj = QutipEmulator(
